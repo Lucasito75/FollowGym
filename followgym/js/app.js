@@ -8,6 +8,7 @@ import { afficherProgramme } from './ecrans/programme.js';
 import { afficherHistorique } from './ecrans/historique.js';
 import { afficherReglages } from './ecrans/reglages.js';
 import { afficherRM } from './ecrans/rm.js';
+import { afficherCalendrier } from './ecrans/calendrier.js';
 import { afficherSeance } from './ecrans/seance.js';
 
 // À chaque nom correspond la fonction qui dessine l'écran.
@@ -17,7 +18,8 @@ const ECRANS = {
   historique: afficherHistorique,
   reglages: afficherReglages,
   rm: afficherRM,
-  seance: afficherSeance
+  seance: afficherSeance,
+  calendrier: afficherCalendrier
 };
 
 const contenu = document.getElementById('contenu');
@@ -42,7 +44,7 @@ async function afficherEcran({ lireTitre = false } = {}) {
     const formulaire = !profil || nom.startsWith('profil');
     barreOnglets.hidden = formulaire || nom === 'seance';
     for (const lien of document.querySelectorAll('[data-onglet]')) {
-      const actif = nom === 'rm' ? 'programme' : nom; // « Mes RM » fait partie de l'onglet Programme
+      const actif = ['rm', 'calendrier'].includes(nom) ? 'programme' : nom; // écrans ouverts depuis Programme
       if (lien.dataset.onglet === actif) lien.setAttribute('aria-current', 'page');
       else lien.removeAttribute('aria-current');
     }
@@ -100,7 +102,11 @@ function afficherErreur() {
   contenu.querySelector('#reessayer').addEventListener('click', () => afficherEcran());
 }
 
-window.addEventListener('hashchange', () => afficherEcran({ lireTitre: true }));
+window.addEventListener('hashchange', () => {
+  // Une fenêtre encore ouverte appartient à l'écran quitté : elle se ferme sans rien changer.
+  for (const dialogue of document.querySelectorAll('dialog[open]')) dialogue.close();
+  afficherEcran({ lireTitre: true });
+});
 
 // Au retour dans l'app, la date affichée peut avoir changé.
 document.addEventListener('visibilitychange', () => {

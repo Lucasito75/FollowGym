@@ -2,10 +2,12 @@
 
 import { ecrireReglage, lireReglage, lireSeries, toutLire } from '../db.js';
 import { EXERCICES, MATERIELS, avecCharge } from '../exercices.js';
+import { PAS_REPOS, changerRepos } from '../calculs.js';
+import { MINUTES_ECHAUFFEMENT, echauffement } from '../echauffement.js';
 import { lireNombre } from '../profil.js';
 import { chargeSuivante, cranDe } from '../progression.js';
 import {
-  abandonnerSeance, enregistrerEtat, enregistrerSerie, remplacerExercice, seanceEnCours, terminerSeance
+  abandonnerSeance, changerReposExercice, enregistrerEtat, enregistrerSerie, remplacerExercice, seanceEnCours, terminerSeance
 } from '../seance.js';
 import { choisirAlternative } from './remplacer.js';
 import {
@@ -62,7 +64,26 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
     return { charge, repetitions: prescription.repetitionsPrevues };
   }
 
+  function dessinerEchauffement() {
+    const mouvements = echauffement(seance.cle, seance.lieu, seance.exercices[0].exerciceId);
+    contenu.innerHTML = `
+      <p class="date">${echapper(seance.nom)}</p>
+      <h1 tabindex="-1">Échauffement</h1>
+      <p class="doux">${MINUTES_ECHAUFFEMENT} min, à ton rythme</p>
+      <ul class="exercices">${mouvements.map((m) => `<li>${m}</li>`).join('')}</ul>
+      <p id="erreur-generale" class="erreur" role="alert"></p>
+      <div class="actions"><button type="button" data-action="echauffe">Je suis prêt</button></div>
+      <button type="button" class="lien" data-action="pause">Quitter et reprendre plus tard</button>
+      <button type="button" class="lien" data-action="abandonner">Abandonner la séance</button>
+    `;
+  }
+
   function dessiner() {
+    // Une séance commencée avec une ancienne version n'a pas cette information.
+    if (seance.echauffementFait === false) {
+      dessinerEchauffement();
+      return;
+    }
     const prescription = seance.exercices[seance.position];
     const exercice = EXERCICES.get(prescription.exerciceId);
     const faites = seriesDe(exercice.id);
@@ -70,12 +91,13 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
     const dernier = seance.position === seance.exercices.length - 1;
     const toutFini = seance.exercices.every(estFini);
 
+    const finir = dernier || toutFini;
     contenu.innerHTML = `
-      <p class="date">${echapper(seance.nom)} · Exercice ${seance.position + 1} sur ${seance.exercices.length}</p>
+      <p class="date">${echapper(seance.nom)} · ${seance.position + 1} sur ${seance.exercices.length}</p>
       <h1 tabindex="-1">${exercice.nom}</h1>
-      <p>${MATERIELS[exercice.materiel].libelle} · ${prescription.series} séries de ${prescription.repetitionsMin} à ${prescription.repetitionsMax} · Repos : ${formaterRepos(prescription.repos)}</p>
+      <p class="doux">${MATERIELS[exercice.materiel].libelle} · ${prescription.series} × ${prescription.repetitionsMin} à ${prescription.repetitionsMax}</p>
       ${conseil(prescription, exercice)}
-      <section class="carte" aria-label="Séries">
+      <section aria-label="Séries">
         <ol class="series">
           ${Array.from({ length: prescription.series }, (_, i) => i + 1).map((numero) => {
             const faite = faites.find((s) => s.numero === numero);
@@ -85,27 +107,39 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
           }).join('')}
         </ol>
       </section>
+      <div class="reglage-repos">
+        <span id="libelle-repos">Repos entre les séries</span>
+        <div class="compteur" role="group" aria-labelledby="libelle-repos">
+          <button type="button" class="secondaire" data-action="repos" data-ecart="${-PAS_REPOS}" aria-label="Moins de repos">−</button>
+          <output id="duree-repos">${formaterRepos(prescription.repos)}</output>
+          <button type="button" class="secondaire" data-action="repos" data-ecart="${PAS_REPOS}" aria-label="Plus de repos">+</button>
+        </div>
+      </div>
       <p id="erreur-generale" class="erreur" role="alert"></p>
       <div class="actions">
         ${seance.position > 0 ? '<button type="button" class="secondaire" data-action="precedent">Précédent</button>' : ''}
-        ${dernier ? '' : `<button type="button" class="${estFini(prescription) ? '' : 'secondaire'}" data-action="suivant">Exercice suivant</button>`}
+        ${dernier ? '' : `<button type="button" class="${estFini(prescription) && !toutFini ? '' : 'secondaire'}" data-action="suivant">Suivant</button>`}
+        ${finir ? `<button type="button" class="${toutFini ? '' : 'secondaire'}" data-action="terminer">Terminer</button>` : ''}
       </div>
-      <div class="pile">
-        <button type="button" class="${toutFini ? '' : 'secondaire'}" data-action="terminer">Terminer la séance</button>
-        ${faites.length === 0 ? '<button type="button" class="secondaire" data-action="remplacer">Remplacer cet exercice</button>' : ''}
-      </div>
-      ${avecCharge(exercice) ? `
-        <label class="ligne-reglage">Plus petite augmentation possible
-          <select id="cran">
-            ${[...new Set([...CRANS, cranDe(exercice, crans)])].sort((a, b) => a - b).map((c) => `
-              <option value="${c}" ${c === cranDe(exercice, crans) ? 'selected' : ''}>${formaterCharge(c)}</option>`).join('')}
-          </select>
-        </label>` : ''}
-      <button type="button" class="lien" data-action="pause">Quitter et reprendre plus tard</button>
-      <button type="button" class="lien" data-action="abandonner">Abandonner la séance</button>
+      <details class="options-seance">
+        <summary>Plus d'options</summary>
+        ${faites.length === 0 ? '<button type="button" class="lien" data-action="remplacer">Remplacer cet exercice</button>' : ''}
+        ${finir ? '' : '<button type="button" class="lien" data-action="terminer">Terminer la séance maintenant</button>'}
+        <button type="button" class="lien" data-action="pause">Quitter et reprendre plus tard</button>
+        <button type="button" class="lien" data-action="abandonner">Abandonner la séance</button>
+        ${avecCharge(exercice) ? `
+          <label class="ligne-reglage">Plus petite augmentation possible
+            <select id="cran">
+              ${[...new Set([...CRANS, cranDe(exercice, crans)])].sort((a, b) => a - b).map((c) => `
+                <option value="${c}" ${c === cranDe(exercice, crans) ? 'selected' : ''}>${formaterCharge(c)}</option>`).join('')}
+            </select>
+          </label>` : ''}
+      </details>
       <div id="repos" class="repos" hidden>
         <span id="repos-texte" role="timer"></span>
-        <button type="button" class="secondaire" data-action="passer-repos">Passer</button>
+        <button type="button" data-action="ajuster" data-ecart="${-PAS_REPOS}" aria-label="Enlever 15 secondes">−15</button>
+        <button type="button" data-action="ajuster" data-ecart="${PAS_REPOS}" aria-label="Ajouter 15 secondes">+15</button>
+        <button type="button" data-action="passer-repos">Passer</button>
       </div>
       <p id="annonce" class="invisible" role="status"></p>
     `;
@@ -167,7 +201,7 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
     const reste = seance.finRepos ? Math.ceil((seance.finRepos - Date.now()) / 1000) : 0;
     if (reste > 0) {
       barre.hidden = false;
-      contenu.querySelector('#repos-texte').textContent = `Repos : ${formaterChrono(reste)}`;
+      contenu.querySelector('#repos-texte').textContent = formaterChrono(reste);
       return;
     }
     barre.hidden = true;
@@ -256,6 +290,27 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
   }
 
   const ACTIONS = {
+    echauffe: async () => {
+      const suivante = { ...seance, echauffementFait: true };
+      await enregistrerEtat(suivante);
+      seance = suivante;
+      dessiner();
+      window.scrollTo(0, 0);
+      contenu.querySelector('h1').focus({ preventScroll: true });
+    },
+    // Durée habituelle du repos pour cet exercice, gardée pour les prochaines séances.
+    repos: async (bouton) => {
+      const actuel = seance.exercices[seance.position].repos;
+      seance = await changerReposExercice(seance, seance.position, changerRepos(actuel, Number(bouton.dataset.ecart)));
+      contenu.querySelector('#duree-repos').textContent = formaterRepos(seance.exercices[seance.position].repos);
+    },
+    // Repos en cours uniquement.
+    ajuster: async (bouton) => {
+      const suivante = { ...seance, finRepos: seance.finRepos + Number(bouton.dataset.ecart) * 1000 };
+      await enregistrerEtat(suivante);
+      seance = suivante;
+      afficherRepos();
+    },
     precedent: () => allerExercice(seance.position - 1),
     suivant: () => allerExercice(seance.position + 1),
     pause: () => allerVers('aujourdhui'),

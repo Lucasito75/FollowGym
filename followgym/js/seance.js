@@ -2,16 +2,16 @@
 
 import { ecrirePlusieurs, lireReglage, lireSeries, toutLire } from './db.js';
 import { EXERCICES, avecCharge } from './exercices.js';
-import { prescrire } from './calculs.js';
+import { prescrire, reposEffectif } from './calculs.js';
 import { avancerProgramme, progressionCorrecte, remplacerDansProgramme, seancePourLieu } from './programme.js';
 import { decider, objectifDuJour } from './progression.js';
 import { dateLocale } from './interface.js';
 
 // Ajoute à une prescription la charge et les répétitions à viser aujourd'hui.
-function preparer(prescription, progression, crans, maintenant) {
+function preparer(prescription, progression, crans, repos, maintenant) {
   const ligne = progression.find((l) => l.exerciceId === prescription.exerciceId);
   const { charge, repetitions, reprise } = objectifDuJour(ligne, prescription, crans, maintenant);
-  return { ...prescription, chargePrevue: charge, repetitionsPrevues: repetitions, reprise };
+  return { ...prescription, repos: reposEffectif(prescription, repos), chargePrevue: charge, repetitionsPrevues: repetitions, reprise };
 }
 
 export function seanceEnCours(seances) {
@@ -25,6 +25,7 @@ export async function commencerSeance({ cle, lieu, profil, programme }) {
   if (ouverte) return ouverte;
 
   const crans = (await lireReglage('crans')) || {};
+  const repos = await lireReglage('repos');
   const maintenant = new Date();
   const modele = programme.seances.find((s) => s.cle === cle);
   const exercices = lieu === profil.lieu ? modele.exercices : seancePourLieu(cle, profil, lieu);
@@ -37,9 +38,10 @@ export async function commencerSeance({ cle, lieu, profil, programme }) {
     debut: maintenant.toISOString(),
     fin: null,
     statut: 'en_cours',
+    echauffementFait: false,
     position: 0,      // exercice affiché
     finRepos: null,   // heure de fin du repos, en millisecondes
-    exercices: exercices.map((e) => preparer(e, progression, crans, maintenant)),
+    exercices: exercices.map((e) => preparer(e, progression, crans, repos, maintenant)),
     decisions: []
   };
   await ecrirePlusieurs([{ table: 'seances', ligne: seance }]);
@@ -66,6 +68,21 @@ export function enregistrerEtat(seance) {
   return ecrirePlusieurs([{ table: 'seances', ligne: seance }]);
 }
 
+// Change le repos d'un exercice, pour cette séance et les suivantes.
+export async function changerReposExercice(seance, position, secondes) {
+  const repos = (await lireReglage('repos')) || {};
+  const { exerciceId } = seance.exercices[position];
+  const suivante = {
+    ...seance,
+    exercices: seance.exercices.with(position, { ...seance.exercices[position], repos: secondes })
+  };
+  await ecrirePlusieurs([
+    { table: 'seances', ligne: suivante },
+    { table: 'reglages', ligne: { cle: 'repos', valeur: { ...repos, exercices: { ...repos.exercices, [exerciceId]: secondes } } } }
+  ]);
+  return suivante;
+}
+
 export async function abandonnerSeance(seance) {
   const series = await lireSeries(seance.id);
   return ecrirePlusieurs([
@@ -78,11 +95,12 @@ export async function abandonnerSeance(seance) {
 export async function remplacerExercice({ seance, position, nouveauId, durable, profil, programme }) {
   const { progression } = await toutLire();
   const crans = (await lireReglage('crans')) || {};
+  const repos = await lireReglage('repos');
   const ancienId = seance.exercices[position].exerciceId;
   const prescription = prescrire(EXERCICES.get(nouveauId), profil.objectif, profil.niveau);
   const suivante = {
     ...seance,
-    exercices: seance.exercices.with(position, preparer(prescription, progression, crans, new Date()))
+    exercices: seance.exercices.with(position, preparer(prescription, progression, crans, repos, new Date()))
   };
   const ecritures = [{ table: 'seances', ligne: suivante }];
   if (durable) {

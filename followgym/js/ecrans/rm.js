@@ -49,8 +49,8 @@ export async function afficherRM(contenu, { profil, programme, allerVers }) {
 
   contenu.innerHTML = `
     <h1>Mes RM</h1>
-    <p>Pour chaque exercice, entre une charge que tu as déjà soulevée et le nombre de répétitions réussies. FollowGym estime ton RM, la charge maximale pour une seule répétition.</p>
-    <p class="doux">Laisse vide ce que tu ne connais pas : la première séance servira à trouver ta charge. Ne tente pas de record juste pour remplir cette page.</p>
+    <p>Entre une charge déjà soulevée et le nombre de répétitions réussies. FollowGym estime ton maximum.</p>
+    <p class="doux">Laisse vide ce que tu ne connais pas : la première séance trouvera ta charge. Ne tente pas de record juste pour remplir cette page.</p>
     <form novalidate>
       ${principaux.map((e) => dessinerExercice(e, connus.get(e.id))).join('')}
       ${autres.length === 0 ? '' : `

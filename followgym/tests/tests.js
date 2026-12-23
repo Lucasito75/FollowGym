@@ -2,7 +2,10 @@
 // Ils ne lisent et ne modifient jamais tes données.
 
 import { conseilProgramme, lireNombre, validerProfil } from '../js/profil.js';
-import { arrondirCharge, chargeDepart, dureeEstimee, estimerRM, prescrire } from '../js/calculs.js';
+import { creerCalendrier, heureCorrecte } from '../js/calendrier.js';
+import { echauffement } from '../js/echauffement.js';
+import { graduations, pointsParExercice } from '../js/graphique.js';
+import { arrondirCharge, changerRepos, chargeDepart, dureeEstimee, reposEffectif, estimerRM, prescrire } from '../js/calculs.js';
 import { EXERCICES, avecCharge } from '../js/exercices.js';
 import { avancerProgramme, creerProgramme, prochainesSeances, remplacerDansProgramme, seancesRatees } from '../js/programme.js';
 import { chargeSuivante, decider, objectifDuJour, variante } from '../js/progression.js';
@@ -78,7 +81,7 @@ test('Le conseil apparaît seulement pour un PPL à 2 séances', () => {
 test('Une sauvegarde exportée peut être importée à l\'identique', () => {
   const lues = verifierSauvegarde(creerSauvegarde(DONNEES, DATE));
   for (const [champ, valeur] of Object.entries(PROFIL)) egal(lues.profil[0][champ], valeur);
-  egal(lues.reglages, [{ cle: 'dernierExport', valeur: DATE.toISOString() }]);
+  egal(lues.reglages.at(-1), { cle: 'dernierExport', valeur: DATE.toISOString() });
 });
 test('Un fichier illisible est refusé', () => refuse(() => verifierSauvegarde('bonjour'), 'lisible'));
 test('Le fichier d\'une autre app est refusé', () => refuse(() => verifierSauvegarde('{"a":1}'), 'ne vient pas'));
@@ -355,6 +358,64 @@ test('Seules les charges décidées par la séance sont recalculées', () => {
   const lignes = [{ exerciceId: 'squat_barre', seanceId: 's1' }, { exerciceId: 'pompes', seanceId: 's2' }, { exerciceId: 'crunch' }];
   egal(lignesModifiables({ id: 's1', avant: { lignes: [] } }, lignes).map((l) => l.exerciceId), ['squat_barre']);
   egal(lignesModifiables({ id: 's1' }, lignes), []);
+});
+
+// ---------- Repos, échauffement, calendrier et graphique ----------
+
+test('Le repos choisi pour un exercice passe avant le repos général', () => {
+  const e = { exerciceId: 'squat_barre', repos: 120 };
+  egal([reposEffectif(e, undefined), reposEffectif(e, { defaut: 90 }), reposEffectif(e, { defaut: 90, exercices: { squat_barre: 200 } })],
+    [120, 90, 200]);
+  egal([changerRepos(120, 15), changerRepos(15, -15), changerRepos(600, 15)], [135, 15, 600]);
+});
+test('Les réglages incorrects sont ignorés à l\'import', () => {
+  const reglages = [
+    { cle: 'repos', valeur: { defaut: 5, exercices: { squat_barre: 90, inconnu: 90, pompes: '<b>' } } },
+    { cle: 'calendrier', valeur: { heures: { 1: '18:30', 2: '25:00', 9: '10:00' }, rappel: 'x' } }
+  ];
+  const lus = verifierSauvegarde(creerSauvegarde({ ...DONNEES, reglages }, DATE)).reglages;
+  egal(lus.find((r) => r.cle === 'repos').valeur, { defaut: null, exercices: { squat_barre: 90 } });
+  egal(lus.find((r) => r.cle === 'calendrier').valeur, { heures: { 1: '18:30' }, rappel: 'veille' });
+});
+test('Chaque séance a un échauffement adapté, sans aucun chiffre', () => {
+  pourChaqueSeance((s, profil) => {
+    const mouvements = echauffement(s.cle, profil.lieu, s.exercices[0].exerciceId);
+    return mouvements.length === 6 && mouvements.every((m) => m && !/\d|undefined/.test(m));
+  });
+  egal(echauffement('jambes_a', 'salle', 'presse_cuisses').at(-1), 'Presse à cuisses, avec une charge très légère');
+});
+test('Le calendrier répète chaque séance à la bonne heure', () => {
+  const profil = validerProfil({ ...SAISIE, typeProgramme: 'ppl', jours: [1, 3, 5] }).profil;
+  const programme = creerProgramme(profil, DATE);
+  const ics = creerCalendrier({ profil, programme, reglage: { heures: { 3: '07:15' }, rappel: 'deux' }, depart: new Date(2026, 11, 23, 6) });
+  egal(ics.match(/BEGIN:VEVENT/g).length, 3);
+  egal(ics.match(/BEGIN:VALARM/g).length, 6);
+  egal([ics.includes('DTSTART:20261223T071500'), ics.includes('DTEND:20261223T082300'), ics.includes('DTSTART:20261225T180000')], [true, true, true]);
+  egal(ics.match(/RRULE:.*/g)[0].trim(), 'RRULE:FREQ=WEEKLY;INTERVAL=1');
+  egal(ics.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75), true);
+});
+test('En haut / bas, le calendrier respecte l\'alternance', () => {
+  // 3 jours pour 2 séances : le cycle complet dure 2 semaines, donc 6 événements.
+  const profil = validerProfil({ ...SAISIE, jours: [1, 3, 5] }).profil;
+  const ics = creerCalendrier({ profil, programme: creerProgramme(profil, DATE), reglage: {}, depart: new Date(2026, 11, 21, 6) });
+  egal(ics.match(/SUMMARY:.*/g).map((l) => l.trim().split(' ')[2]), ['Haut', 'Bas', 'Haut', 'Bas', 'Haut', 'Bas']);
+  egal(ics.match(/INTERVAL=2/g).length, 6);
+});
+test('Une heure doit être valide', () => egal(['07:15', '24:00', '7:15', ''].map(heureCorrecte), [true, false, false, false]));
+test('Le graphique garde la charge la plus lourde de chaque jour', () => {
+  const seances = [
+    { id: 'a', date: '2026-12-21', statut: 'terminee' }, { id: 'b', date: '2026-12-14', statut: 'terminee' },
+    { id: 'c', date: '2026-12-22', statut: 'en_cours' }];
+  const serie = (seanceId, exerciceId, chargeRealisee) => ({ seanceId, exerciceId, chargeRealisee, repetitionsRealisees: 8 });
+  const points = pointsParExercice(seances, [serie('a', 'squat_barre', 60), serie('a', 'squat_barre', 65),
+    serie('b', 'squat_barre', 55), serie('c', 'squat_barre', 99), serie('a', 'pompes', null)]);
+  egal([...points], [['squat_barre', [{ date: '2026-12-14', charge: 55 }, { date: '2026-12-21', charge: 65 }]]]);
+});
+test('Les graduations encadrent toujours les valeurs', () => {
+  for (const [min, max] of [[50, 50], [0.5, 2], [47.5, 102.5], [5, 300], [20, 1000]]) {
+    const g = graduations(min, max);
+    if (g[0] > min || g.at(-1) < max || g.length < 2 || g.length > 7) throw new Error(`${min}-${max} : ${g}`);
+  }
 });
 
 // ---------- Lancement ----------

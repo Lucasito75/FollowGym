@@ -4,7 +4,7 @@
 // À CHAQUE modification d'un fichier de l'app, change le numéro de VERSION.
 // Sans cela, l'iPhone continue d'utiliser l'ancienne copie.
 
-const VERSION = '1.4.0';
+const VERSION = '2.0.0';
 const PREFIXE = 'followgym-';
 const CACHE = PREFIXE + VERSION;
 
@@ -16,8 +16,11 @@ const FICHIERS = [
   './css/style.css',
   './js/app.js',
   './js/calculs.js',
+  './js/calendrier.js',
   './js/db.js',
+  './js/echauffement.js',
   './js/exercices.js',
+  './js/graphique.js',
   './js/interface.js',
   './js/profil.js',
   './js/programme.js',
@@ -25,6 +28,7 @@ const FICHIERS = [
   './js/sauvegarde.js',
   './js/seance.js',
   './js/ecrans/aujourdhui.js',
+  './js/ecrans/calendrier.js',
   './js/ecrans/demarrage.js',
   './js/ecrans/programme.js',
   './js/ecrans/historique.js',

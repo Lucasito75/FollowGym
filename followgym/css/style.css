@@ -1,27 +1,13 @@
-/* Couleurs du mode clair. */
+/* Couleurs de l'app. Le fond reste blanc, même si l'iPhone est en mode sombre. */
 :root {
-  color-scheme: light dark;
-  --fond: #f2f2f7;
-  --carte: #ffffff;
+  color-scheme: light;
+  --fond: #ffffff;
+  --gris: #f3f3f5;         /* boutons secondaires et champs */
   --texte: #000000;
   --texte-doux: #5c5c61;
-  --ligne: #d1d1d6;
+  --ligne: #e4e4e8;
   --bordure: #85858b;
-  --rouge: #c8102e;        /* fond des boutons, avec texte blanc */
-  --rouge-texte: #c8102e;  /* texte et icônes rouges */
-}
-
-/* Couleurs du mode sombre. Le rouge du texte est plus clair pour rester lisible. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --fond: #000000;
-    --carte: #1c1c1e;
-    --texte: #ffffff;
-    --texte-doux: #aeaeb2;
-    --ligne: #38383a;
-    --bordure: #7c7c80;
-    --rouge-texte: #ff6961;
-  }
+  --rouge: #c8102e;
 }
 
 * { box-sizing: border-box; }
@@ -55,15 +41,11 @@ h1:focus { outline: none; }
 h2 { font-size: min(1.2rem, 10vw); margin: 0 0 0.5rem; }
 p { margin: 0 0 0.75rem; }
 
-.date { color: var(--rouge-texte); font-weight: 600; margin-bottom: 0.25rem; }
+.date { color: var(--rouge); font-weight: 600; margin-bottom: 0.25rem; }
 .doux { color: var(--texte-doux); }
 
-.carte {
-  background: var(--carte);
-  border-radius: 0.75rem;
-  padding: 1rem;
-  margin-bottom: 1rem;
-}
+/* Les blocs sont séparés par du vide, sans cadre. */
+.carte { margin: 0 0 2rem; }
 .carte > :last-child { margin-bottom: 0; }
 .carte ol { margin: 0; padding-left: 1.4rem; }
 .carte li { margin-bottom: 0.4rem; }
@@ -90,7 +72,7 @@ p { margin: 0 0 0.75rem; }
   justify-content: space-between;
   gap: 0.5rem;
   padding: calc(env(safe-area-inset-top) + 0.5rem) 1rem 0.5rem;
-  background: var(--carte);
+  background: var(--fond);
   border-bottom: 1px solid var(--ligne);
 }
 .bandeau:not([hidden]) + main { padding-top: 1rem; }
@@ -112,9 +94,8 @@ button, .bouton {
   text-decoration: none;
   cursor: pointer;
 }
-button.secondaire, .bouton.secondaire { background: var(--fond); color: var(--rouge-texte); }
-main form .secondaire { background: var(--carte); }
-button.lien { width: 100%; background: none; color: var(--rouge-texte); }
+button.secondaire, .bouton.secondaire { background: var(--gris); color: var(--texte); }
+button.lien { width: 100%; background: none; color: var(--rouge); }
 
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.25rem 0; }
 .actions > * { flex: 1 1 8rem; }
@@ -123,7 +104,7 @@ button.lien { width: 100%; background: none; color: var(--rouge-texte); }
 
 /* Le champ de fichier est invisible, mais reste utilisable au clavier et par VoiceOver. */
 .bouton input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.bouton:focus-within { outline: 3px solid var(--rouge-texte); outline-offset: 2px; }
+.bouton:focus-within { outline: 3px solid var(--rouge); outline-offset: 2px; }
 
 /* Formulaire du profil. */
 .champ { margin-bottom: 1rem; }
@@ -134,19 +115,19 @@ button.lien { width: 100%; background: none; color: var(--rouge-texte); }
   padding: 0.5rem 0.9rem;
   border: 1px solid var(--bordure);
   border-radius: 0.75rem;
-  background: var(--carte);
+  background: var(--fond);
   color: var(--texte);
   font: inherit;
 }
-.champ input[aria-invalid="true"] { border: 2px solid var(--rouge-texte); }
+.champ input[aria-invalid="true"] { border: 2px solid var(--rouge); }
 fieldset { min-width: 0; margin: 0 0 1.25rem; padding: 0; border: 0; }
-.choix .options { border-radius: 0.75rem; background: var(--carte); }
+.choix .options { border-top: 1px solid var(--ligne); border-bottom: 1px solid var(--ligne); }
 .choix label {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   min-height: 48px;
-  padding: 0.5rem 1rem;
+  padding: 0.5rem 0;
   border-bottom: 1px solid var(--ligne);
   cursor: pointer;
 }
@@ -164,15 +145,15 @@ fieldset { min-width: 0; margin: 0 0 1.25rem; padding: 0; border: 0; }
   padding: 0 0.6rem;
   border: 1px solid var(--bordure);
   border-radius: 0.75rem;
-  background: var(--carte);
+  background: var(--fond);
 }
 .jours input:checked + span { border-color: var(--rouge); background: var(--rouge); color: #ffffff; font-weight: 600; }
-.jours input:focus-visible + span { outline: 3px solid var(--rouge-texte); outline-offset: 2px; }
+.jours input:focus-visible + span { outline: 3px solid var(--rouge); outline-offset: 2px; }
 
-.erreur { margin: 0.4rem 0 0; color: var(--rouge-texte); font-weight: 600; }
+.erreur { margin: 0.4rem 0 0; color: var(--rouge); font-weight: 600; }
 .succes { margin: 0.4rem 0 0; }
 .erreur:empty, .succes:empty, .conseil:empty, #message:empty { display: none; }
-.conseil { padding: 0.75rem 1rem; border-left: 4px solid var(--rouge); background: var(--carte); }
+.conseil { padding: 0.75rem 1rem; border-radius: 0.75rem; background: var(--gris); }
 
 /* Liste des exercices d'une séance. */
 .exercices { margin: 0; padding: 0; list-style: none; }
@@ -187,20 +168,19 @@ fieldset { min-width: 0; margin: 0 0 1.25rem; padding: 0; border: 0; }
 .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)); gap: 0 0.75rem; }
 .duo .champ { margin-bottom: 0; }
 .duo label { font-weight: 400; }
-.duo input { background: var(--fond); }
 .resultat { margin: 0.6rem 0 0; font-weight: 600; }
 .resultat:empty { display: none; }
-summary { min-height: 44px; padding: 0.6rem 0; color: var(--rouge-texte); font-weight: 600; cursor: pointer; }
+summary { min-height: 44px; padding: 0.6rem 0; color: var(--rouge); font-weight: 600; cursor: pointer; }
 
 /* Historique. */
-.liste-seances { margin: 0; padding: 0; list-style: none; border-radius: 0.75rem; background: var(--carte); overflow: hidden; }
+.liste-seances { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ligne); }
 .liste-seances li + li { border-top: 1px solid var(--ligne); }
-.ligne-seance { width: 100%; justify-content: space-between; gap: 1rem; padding: 0.75rem 1rem; border-radius: 0; background: none; color: var(--texte); font-weight: 400; text-align: left; }
+.ligne-seance { width: 100%; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; border-radius: 0; background: none; color: var(--texte); font-weight: 400; text-align: left; }
 .correction + .correction { margin-top: 0.9rem; }
 
 /* Séance en cours. */
 .large { width: 100%; }
-.carte .series { margin: 0; padding: 0; list-style: none; }
+.series { margin: 0 0 1rem; padding: 0; list-style: none; }
 .series li { margin: 0; padding: 0.6rem 0; border-top: 1px solid var(--ligne); }
 .series li:first-child { border-top: 0; padding-top: 0; }
 .series li:last-child { padding-bottom: 0; }
@@ -210,9 +190,6 @@ summary { min-height: 44px; padding: 0.6rem 0; color: var(--rouge-texte); font-w
 .compteur { display: flex; gap: 0.4rem; }
 .compteur input { flex: 1 1 3rem; width: 0; min-width: 0; padding: 0.5rem 0.2rem; text-align: center; font-weight: 600; }
 .compteur button { flex: none; width: 44px; padding: 0; font-size: 1.3rem; }
-/* Hors d'une carte, un bouton secondaire ressort sur le fond gris. */
-main > div > .actions .secondaire, main > div > .pile .secondaire { background: var(--carte); }
-main form .compteur .secondaire { background: var(--fond); }
 .saisie .duo { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.6rem), 1fr)); gap: 0.75rem; }
 .ligne-reglage, .jour-type { flex-wrap: wrap; justify-content: space-between; }
 .ligne-reglage { display: flex; align-items: center; gap: 0.5rem; margin: 1rem 0; }
@@ -223,7 +200,7 @@ select {
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--bordure);
   border-radius: 0.75rem;
-  background: var(--carte);
+  background: var(--fond);
   color: var(--texte);
   font: inherit;
 }
@@ -232,7 +209,7 @@ select {
   bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 0.4rem;
   margin-top: 1rem;
   padding: 0.6rem 0.6rem 0.6rem 1.1rem;
   border-radius: 1rem;
@@ -242,13 +219,46 @@ select {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.repos .secondaire { background: #ffffff; color: #c8102e; font-size: 1rem; }
+.repos span { flex: 1; }
+.repos button { padding: 0.4rem 0.7rem; background: #ffffff; color: var(--rouge); font-size: min(1rem, 5vw); }
 .invisible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.action-augmenter, .action-trouver, .action-variante { color: var(--rouge-texte); font-weight: 600; }
+.action-augmenter, .action-trouver, .action-variante { color: var(--rouge); font-weight: 600; }
 .action-garder, .action-baisser { font-weight: 600; }
 .case { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; margin-bottom: 0.75rem; }
 .case input { width: 1.3rem; height: 1.3rem; accent-color: var(--rouge); }
 details[open] > summary { margin-bottom: 0.5rem; }
+
+/* Lignes « nom à gauche, valeur à droite ». */
+.ligne, .rappel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; }
+.ligne > :first-child, .rappel > :first-child { flex: 1 1 9rem; }
+.valeur { text-align: right; }
+.rappel { margin: 1rem 0; padding: 0.75rem 1rem; border: 1px solid var(--ligne); border-radius: 0.75rem; }
+h1 + .doux { margin-bottom: 1.25rem; }
+button.large { margin-bottom: 1.5rem; }
+.menu { margin-bottom: 2rem; border-top: 1px solid var(--ligne); }
+.menu a { display: flex; flex-direction: column; justify-content: center; min-height: 48px; padding: 0.5rem 1.5rem 0.5rem 0; position: relative; border-bottom: 1px solid var(--ligne); color: var(--texte); text-decoration: none; }
+.menu a::after { content: '›' / ''; position: absolute; right: 0.25rem; color: var(--texte-doux); }
+.retour { display: inline-flex; align-items: center; min-height: 44px; color: var(--rouge); font-weight: 600; text-decoration: none; }
+.seance-programme { margin-bottom: 1rem; border-bottom: 1px solid var(--ligne); padding-bottom: 0.5rem; }
+summary { color: var(--texte); }
+.options-seance .lien { justify-content: flex-start; padding-left: 0; }
+.reglage-repos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.75rem 0; border-top: 1px solid var(--ligne); }
+.reglage-repos .compteur { align-items: center; }
+.reglage-repos output { min-width: 5rem; text-align: center; font-weight: 600; }
+.choix input[type="time"] { flex: none; width: auto; height: auto; min-width: 6.5rem; min-height: 44px; padding: 0.3rem 0.6rem; border: 1px solid var(--bordure); border-radius: 0.75rem; background: var(--fond); color: var(--texte); font: inherit; }
+
+/* Graphique. */
+.legende { margin: 0 0 0.75rem; padding: 0; list-style: none; }
+.legende li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; padding: 0.2rem 0; }
+.legende li > span:first-of-type { flex: 1 1 8rem; }
+.trait { flex: none; }
+#graphique > svg { display: block; max-width: 100%; touch-action: pan-y; }
+.lecture { display: flex; flex-wrap: wrap; gap: 0 1rem; min-height: 3rem; padding: 0.5rem 0; }
+.lecture .trait { margin-right: 0.35rem; }
+table { width: 100%; margin-bottom: 1rem; border-collapse: collapse; }
+caption { padding: 0.4rem 0; text-align: left; font-weight: 600; }
+th, td { padding: 0.4rem 0; border-top: 1px solid var(--ligne); text-align: left; font-weight: 400; }
+th:last-child, td:last-child { text-align: right; }
 
 /* Fenêtre de confirmation. */
 dialog {
@@ -258,7 +268,7 @@ dialog {
   padding: 1.25rem;
   border: 0;
   border-radius: 1rem;
-  background: var(--carte);
+  background: var(--fond);
   color: var(--texte);
 }
 dialog::backdrop { background: rgb(0 0 0 / 50%); }
@@ -270,7 +280,7 @@ dialog .actions { margin-bottom: 0; }
   inset: auto 0 0 0;
   display: flex;
   padding-bottom: env(safe-area-inset-bottom);
-  background: var(--carte);
+  background: var(--fond);
   border-top: 1px solid var(--ligne);
 }
 .onglets a {
@@ -288,7 +298,7 @@ dialog .actions { margin-bottom: 0; }
   font-size: min(0.68rem, 15px);
   -webkit-tap-highlight-color: transparent;
 }
-.onglets a[aria-current="page"] { color: var(--rouge-texte); font-weight: 600; }
+.onglets a[aria-current="page"] { color: var(--rouge); font-weight: 600; }
 .onglets svg {
   width: 26px;
   height: 26px;
@@ -300,6 +310,6 @@ dialog .actions { margin-bottom: 0; }
 }
 
 a:focus-visible, button:focus-visible {
-  outline: 3px solid var(--rouge-texte);
+  outline: 3px solid var(--rouge);
   outline-offset: -3px;
 }
