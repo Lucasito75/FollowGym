@@ -1,0 +1,438 @@
+// Tests des règles importantes. Ouvre tests/tests.html pour les lancer.
+// Ils ne lisent et ne modifient jamais tes données.
+
+import { conseilProgramme, lireNombre, validerProfil } from '../js/profil.js';
+import { creerCalendrier, heureCorrecte } from '../js/calendrier.js';
+import { echauffement } from '../js/echauffement.js';
+import { graduations, pointsParExercice } from '../js/graphique.js';
+import { arrondirCharge, changerRepos, chargeDepart, dureeEstimee, reposEffectif, estimerRM, prescrire } from '../js/calculs.js';
+import { EXERCICES, avecCharge } from '../js/exercices.js';
+import { avancerProgramme, creerProgramme, prochainesSeances, remplacerDansProgramme, seancesRatees } from '../js/programme.js';
+import { chargeSuivante, decider, objectifDuJour, variante } from '../js/progression.js';
+import { calculerDecisions, lignesModifiables } from '../js/seance.js';
+import { alternatives } from '../js/ecrans/remplacer.js';
+import { lireSerie } from '../js/ecrans/seance.js';
+import { lireEssai } from '../js/ecrans/rm.js';
+import { creerCsv, creerSauvegarde, exportARappeler, verifierSauvegarde } from '../js/sauvegarde.js';
+
+const tests = [];
+function test(nom, action) { tests.push({ nom, action }); }
+
+function egal(obtenu, attendu) {
+  const a = JSON.stringify(obtenu);
+  const b = JSON.stringify(attendu);
+  if (a !== b) throw new Error(`attendu ${b}, obtenu ${a}`);
+}
+
+function refuse(action, morceau) {
+  try {
+    action();
+  } catch (erreur) {
+    if (erreur.message.includes(morceau)) return;
+    throw new Error(`mauvais message : ${erreur.message}`);
+  }
+  throw new Error('aurait dû être refusé');
+}
+
+const SAISIE = {
+  age: '25', poids: '72,5', taille: '178', lieu: 'salle', niveau: 'debutant',
+  objectif: 'volume', duree: '60', typeProgramme: 'haut_bas', jours: [4, 1]
+};
+const PROFIL = { ...validerProfil(SAISIE).profil, id: 'moi', creeLe: '2026-12-01T10:00:00.000Z' };
+const DONNEES = { profil: [PROFIL], programme: [], progression: [], seances: [], series: [], reglages: [] };
+const DATE = new Date('2026-12-22T10:00:00.000Z');
+
+// ---------- Profil ----------
+
+test('Un nombre accepte la virgule et le point', () => {
+  egal([lireNombre('72,5'), lireNombre(' 72.5 '), lireNombre('80')], [72.5, 72.5, 80]);
+});
+test('Un nombre refuse le texte, le vide et le négatif', () => {
+  egal([lireNombre('abc'), lireNombre(''), lireNombre('-5'), lireNombre('7,5kg')], [null, null, null, null]);
+});
+test('Un profil correct est converti et ses jours sont triés', () => {
+  const { erreurs, profil } = validerProfil(SAISIE);
+  egal(erreurs, {});
+  egal([profil.age, profil.poids, profil.duree, profil.jours], [25, 72.5, 60, [1, 4]]);
+});
+test('Les valeurs hors limites sont refusées', () => {
+  const { erreurs, profil } = validerProfil({ ...SAISIE, age: '13', poids: '301', taille: '1,78' });
+  egal(Object.keys(erreurs), ['age', 'poids', 'taille']);
+  egal(profil, null);
+});
+test('Les limites elles-mêmes sont acceptées', () => {
+  egal(validerProfil({ ...SAISIE, age: '14', poids: '30', taille: '230' }).erreurs, {});
+});
+test('Il faut entre 2 et 6 jours d\'entraînement', () => {
+  const refusee = (jours) => 'jours' in validerProfil({ ...SAISIE, jours }).erreurs;
+  egal([refusee([1]), refusee([1, 2]), refusee([1, 2, 3, 4, 5, 6]), refusee([1, 2, 3, 4, 5, 6, 7])],
+    [true, false, false, true]);
+});
+test('Un formulaire vide signale les neuf champs', () => {
+  egal(Object.keys(validerProfil({}).erreurs).length, 9);
+});
+test('Le conseil apparaît seulement pour un PPL à 2 séances', () => {
+  egal([conseilProgramme([1, 4], 'ppl') !== '', conseilProgramme([1, 4], 'haut_bas'), conseilProgramme([1, 3, 5], 'ppl')],
+    [true, '', '']);
+});
+
+// ---------- Sauvegarde JSON ----------
+
+test('Une sauvegarde exportée peut être importée à l\'identique', () => {
+  const lues = verifierSauvegarde(creerSauvegarde(DONNEES, DATE));
+  for (const [champ, valeur] of Object.entries(PROFIL)) egal(lues.profil[0][champ], valeur);
+  egal(lues.reglages.at(-1), { cle: 'dernierExport', valeur: DATE.toISOString() });
+});
+test('Un fichier illisible est refusé', () => refuse(() => verifierSauvegarde('bonjour'), 'lisible'));
+test('Le fichier d\'une autre app est refusé', () => refuse(() => verifierSauvegarde('{"a":1}'), 'ne vient pas'));
+test('Une sauvegarde plus récente que l\'app est refusée', () => {
+  const texte = creerSauvegarde(DONNEES, DATE).replace('"format": 1', '"format": 2');
+  refuse(() => verifierSauvegarde(texte), 'plus récente');
+});
+test('Une table manquante ou incorrecte est refusée', () => {
+  refuse(() => verifierSauvegarde(creerSauvegarde({ ...DONNEES, series: undefined }, DATE)), 'series');
+  refuse(() => verifierSauvegarde(creerSauvegarde({ ...DONNEES, seances: [{}] }, DATE)), 'seances');
+});
+test('Un profil incorrect est refusé', () => {
+  refuse(() => verifierSauvegarde(creerSauvegarde({ ...DONNEES, profil: [{ ...PROFIL, age: 5 }] }, DATE)), 'profil');
+  refuse(() => verifierSauvegarde(creerSauvegarde({ ...DONNEES, profil: [] }, DATE)), 'profil');
+});
+
+// ---------- CSV ----------
+
+test('Le CSV utilise le point-virgule et la virgule décimale', () => {
+  const csv = creerCsv({
+    seances: [{ id: 's1', date: '2026-12-22', nom: 'Haut; "A"' }],
+    series: [{ id: 'a', seanceId: 's1', exerciceId: 'squat_barre', numero: 1, chargePrevue: 52.5,
+      repetitionsPrevues: 8, chargeRealisee: 52.5, repetitionsRealisees: 9 }]
+  });
+  egal(csv.split('\r\n')[1], '2026-12-22;"Haut; ""A""";Squat;1;52,5;8;52,5;9');
+});
+
+// ---------- Rappel ----------
+
+test('Le rappel apparaît au bout de 14 jours', () => {
+  egal([
+    exportARappeler('2026-12-08T10:00:00.000Z', PROFIL.creeLe, DATE),
+    exportARappeler('2026-12-08T10:00:01.000Z', PROFIL.creeLe, DATE)
+  ], [true, false]);
+});
+test('Sans export, le rappel compte depuis la création du profil', () => {
+  egal([
+    exportARappeler(undefined, '2026-12-01T10:00:00.000Z', DATE),
+    exportARappeler(undefined, '2026-12-20T10:00:00.000Z', DATE)
+  ], [true, false]);
+});
+
+// ---------- RM et charges ----------
+
+const exo = (id) => EXERCICES.get(id);
+
+test('60 kg × 8 donne un RM de 76 kg et 52,5 kg à la barre en volume', () => {
+  egal([estimerRM(60, 8), chargeDepart(76, 'volume', exo('developpe_couche'))], [76, 52.5]);
+});
+test('Une seule répétition est déjà le RM', () => egal(estimerRM(100, 1), 100));
+test('Le RM est refusé au-delà de 12 répétitions ou sans charge', () => {
+  egal([estimerRM(60, 13), estimerRM(60, 0), estimerRM(0, 8), estimerRM(60, 7.5)], [null, null, null, null]);
+});
+test('La charge est arrondie selon le matériel, avec un minimum', () => {
+  egal([arrondirCharge(53.2, 'machine'), arrondirCharge(53.2, 'barre'), arrondirCharge(13.1, 'halteres'),
+    arrondirCharge(8, 'barre'), arrondirCharge(1, 'machine')], [55, 52.5, 14, 20, 5]);
+});
+test('Le pourcentage du RM dépend de l\'objectif', () => {
+  const charge = (objectif) => chargeDepart(100, objectif, exo('squat_barre'));
+  egal([charge('volume'), charge('force'), charge('endurance')], [70, 80, 55]);
+});
+test('En force, un exercice d\'isolation reste entre 8 et 12 répétitions', () => {
+  const squat = prescrire(exo('squat_barre'), 'force', 'avance');
+  const curl = prescrire(exo('curl_halteres'), 'force', 'avance');
+  egal([squat.series, squat.repetitionsMin, squat.repetitionsMax], [5, 3, 6]);
+  egal([curl.series, curl.repetitionsMin, curl.repetitionsMax], [4, 8, 12]);
+});
+test('Une ligne de RM vide est acceptée, une ligne incomplète est refusée', () => {
+  egal([lireEssai('', ' ').vide, lireEssai('60', '').champ, lireEssai('', '8').champ, lireEssai('60', '15').champ],
+    [true, 'repetitions', 'charge', 'repetitions']);
+  egal(lireEssai('22,5', '10').rm, 30);
+});
+
+// ---------- Programme ----------
+
+// Toutes les combinaisons de réponses : 2 lieux, 3 niveaux, 3 objectifs, 4 durées, 2 types, 5 fréquences.
+function tousLesProfils() {
+  const profils = [];
+  for (const lieu of ['salle', 'maison'])
+    for (const niveau of ['debutant', 'intermediaire', 'avance'])
+      for (const objectif of ['volume', 'force', 'endurance'])
+        for (const duree of [30, 45, 60, 90])
+          for (const typeProgramme of ['haut_bas', 'ppl'])
+            for (const nombre of [2, 3, 4, 5, 6])
+              profils.push({ lieu, niveau, objectif, duree, typeProgramme, jours: [1, 2, 3, 4, 5, 6].slice(0, nombre) });
+  return profils;
+}
+const PROGRAMMES = tousLesProfils().map((profil) => ({ profil, programme: creerProgramme(profil, DATE) }));
+
+function pourChaqueSeance(verifier) {
+  for (const { profil, programme } of PROGRAMMES) {
+    for (const seance of programme.seances) {
+      if (!verifier(seance, profil)) {
+        throw new Error(`${seance.nom}, ${JSON.stringify(profil)}`);
+      }
+    }
+  }
+}
+
+test('Les 720 profils possibles ont un programme de 3 à 8 exercices par séance', () => {
+  egal(PROGRAMMES.length, 720);
+  pourChaqueSeance((s) => s.exercices.length >= 3 && s.exercices.length <= 8);
+});
+test('Aucun exercice n\'est en double dans une séance', () => {
+  pourChaqueSeance((s) => new Set(s.exercices.map((e) => e.exerciceId)).size === s.exercices.length);
+});
+test('La salle utilise des charges, la maison jamais, et aucune machine non confirmée n\'est choisie', () => {
+  pourChaqueSeance((s, profil) => s.exercices.every((e) => {
+    const exercice = exo(e.exerciceId);
+    return avecCharge(exercice) === (profil.lieu === 'salle') && !exercice.aVerifier;
+  }));
+});
+test('La durée choisie est respectée à 10 % près', () => {
+  pourChaqueSeance((s, profil) => dureeEstimee(s.exercices) <= profil.duree * 1.1);
+});
+test('En salle, 1 h suffit pour travailler les dix groupes musculaires', () => {
+  for (const { profil, programme } of PROGRAMMES) {
+    if (profil.lieu !== 'salle' || profil.duree < 60 || profil.objectif === 'force') continue;
+    if (profil.typeProgramme === 'ppl' && profil.jours.length < 3) continue; // l'app le déconseille
+    const muscles = new Set(programme.seances.flatMap((s) => s.exercices.map((e) => exo(e.exerciceId).muscle)));
+    if (muscles.size !== 10) throw new Error(`${[...muscles]} ${JSON.stringify(profil)}`);
+  }
+});
+test('Le nombre de jours choisit une ou deux versions des séances', () => {
+  const noms = (typeProgramme, nombre) => PROGRAMMES
+    .find(({ profil }) => profil.typeProgramme === typeProgramme && profil.jours.length === nombre)
+    .programme.seances.length;
+  egal([noms('haut_bas', 3), noms('haut_bas', 4), noms('ppl', 5), noms('ppl', 6)], [2, 4, 5, 6]);
+});
+test('Une séance ratée est décalée au jour d\'entraînement suivant', () => {
+  const programme = creerProgramme(PROFIL, DATE); // lundi et jeudi, haut / bas
+  const suite = (jour) => prochainesSeances(programme, [1, 4], new Date(2026, 11, jour), 2)
+    .map(({ date, aujourdhui, seance }) => [date.getDate(), aujourdhui, seance.nom]);
+  egal(suite(21), [[21, true, 'Haut du corps'], [24, false, 'Bas du corps']]);
+  // Le lundi 21 est raté : le haut du corps passe au jeudi 24.
+  egal(suite(22), [[24, false, 'Haut du corps'], [28, false, 'Bas du corps']]);
+});
+test('Un programme exporté peut être importé, un exercice inconnu est refusé', () => {
+  const programme = creerProgramme(PROFIL, DATE);
+  verifierSauvegarde(creerSauvegarde({ ...DONNEES, programme: [programme] }, DATE));
+  const texte = creerSauvegarde({ ...DONNEES, programme: [programme] }, DATE).replace('presse_pectoraux', 'inconnu');
+  refuse(() => verifierSauvegarde(texte), 'programme');
+});
+test('Une charge incorrecte est refusée à l\'import', () => {
+  const ligne = { exerciceId: 'squat_barre', essaiCharge: 60, essaiRepetitions: 8, rm: 76, charge: 52.5, reussites: 0, echecs: 0 };
+  verifierSauvegarde(creerSauvegarde({ ...DONNEES, progression: [ligne] }, DATE));
+  refuse(() => verifierSauvegarde(creerSauvegarde({ ...DONNEES, progression: [{ ...ligne, charge: '<b>' }] }, DATE)), 'charges');
+});
+
+test('En PPL, chaque jour garde la séance choisie', () => {
+  const profil = validerProfil({ ...SAISIE, typeProgramme: 'ppl', jours: [1, 3, 5, 6],
+    typesParJour: { 1: 'jambes', 3: 'poussee', 5: 'tirage', 6: 'jambes' } }).profil;
+  const programme = creerProgramme(profil, DATE);
+  egal(prochainesSeances(programme, profil.jours, new Date(2026, 11, 21), 5).map(({ seance }) => seance.nom),
+    ['Legs A', 'Push', 'Pull', 'Legs B', 'Legs A']);
+});
+test('En PPL, un jour sans choix reçoit push, pull puis legs', () => {
+  egal(validerProfil({ ...SAISIE, typeProgramme: 'ppl', jours: [1, 3, 5] }).profil.typesParJour,
+    { 1: 'poussee', 3: 'tirage', 5: 'jambes' });
+});
+test('Le conseil signale un type de séance oublié', () => {
+  egal(conseilProgramme([1, 3, 5], 'ppl', { 1: 'poussee', 3: 'poussee', 5: 'tirage' }).includes('Legs'), true);
+});
+test('En PPL, une séance ratée est à rattraper jusqu\'à ce qu\'elle soit faite', () => {
+  const profil = validerProfil({ ...SAISIE, typeProgramme: 'ppl', jours: [1, 3, 5] }).profil;
+  const programme = creerProgramme(profil, new Date(2026, 11, 14, 12)); // créé le lundi 14
+  const ratees = (faites) => seancesRatees(programme, faites, new Date(2026, 11, 17, 12)).map((r) => r.seance.nom);
+  egal(ratees([]), ['Push', 'Pull']);
+  egal(ratees([{ cle: 'poussee_a', statut: 'terminee', date: '2026-12-15' }]), ['Pull']);
+});
+test('En haut / bas, seule la prochaine séance fait avancer le programme', () => {
+  const programme = creerProgramme(PROFIL, DATE);
+  egal([avancerProgramme(programme, 'haut_a').prochaine, avancerProgramme(programme, 'bas_a').prochaine], [1, 0]);
+});
+
+// ---------- Surcharge progressive ----------
+
+const PRESCRIPTION = prescrire(exo('developpe_couche'), 'volume', 'debutant'); // 3 séries de 8 à 12
+const LIGNE = { exerciceId: 'developpe_couche', essaiCharge: 60, essaiRepetitions: 8, rm: 76, charge: 50, reussites: 0, echecs: 0 };
+const faire = (charge, ...repetitions) => repetitions.map((r) => ({ charge, repetitions: r }));
+const suite = (ligne, series, prescription = PRESCRIPTION, crans = {}) =>
+  decider({ ligne, prescription, series, crans, date: DATE });
+
+test('La charge monte après 3 séances réussies de suite, et on repart à 8', () => {
+  let resultat = { ligne: LIGNE };
+  const actions = [1, 2, 3].map(() => {
+    resultat = suite(resultat.ligne, faire(50, 12, 12, 12));
+    return resultat.action;
+  });
+  egal(actions, ['garder', 'garder', 'augmenter']);
+  egal([resultat.ligne.charge, resultat.ligne.objectifRepetitions, resultat.ligne.reussites], [52.5, 8, 0]);
+});
+test('Une séance moins bonne remet le compteur à zéro', () => {
+  const resultat = suite({ ...LIGNE, reussites: 2 }, faire(50, 12, 12, 11));
+  egal([resultat.action, resultat.ligne.reussites, resultat.ligne.objectifRepetitions], ['garder', 0, 12]);
+});
+test('Dans la fourchette, on vise une répétition de plus', () => {
+  egal(suite(LIGNE, faire(50, 10, 9, 9)).ligne.objectifRepetitions, 10);
+});
+test('Une séance incomplète ne compte pas comme réussie', () => {
+  const resultat = suite({ ...LIGNE, reussites: 2 }, faire(50, 12, 12));
+  egal([resultat.action, resultat.ligne.charge], ['garder', 50]);
+});
+test('Deux échecs de suite allègent la charge de 10 %', () => {
+  const premier = suite(LIGNE, faire(50, 8, 7, 6));
+  const second = suite(premier.ligne, faire(50, 7, 7, 6));
+  egal([premier.action, premier.ligne.charge, second.action, second.ligne.charge], ['garder', 50, 'baisser', 45]);
+});
+test('Une seule série trop courte n\'est pas un échec', () => egal(suite(LIGNE, faire(50, 9, 8, 7)).ligne.echecs, 0));
+test('La barre à vide ne peut pas être allégée', () => {
+  const resultat = suite({ ...LIGNE, charge: 20, echecs: 1 }, faire(20, 5, 5, 5));
+  egal([resultat.action, resultat.ligne.charge], ['garder', 20]);
+});
+test('Une charge choisie par l\'utilisateur devient la référence', () => {
+  const resultat = suite({ ...LIGNE, reussites: 2 }, faire(55, 12, 12, 12));
+  egal([resultat.action, resultat.ligne.charge, resultat.ligne.reussites], ['garder', 55, 1]);
+});
+test('Les jambes montent de 5 %, et le cran modifié est respecté', () => {
+  const presse = prescrire(exo('presse_cuisses'), 'volume', 'debutant');
+  const ligne = { ...LIGNE, exerciceId: 'presse_cuisses', charge: 200, reussites: 2 };
+  egal(suite(ligne, faire(200, 12, 12, 12), presse).ligne.charge, 210);
+  egal(suite(ligne, faire(200, 12, 12, 12), presse, { presse_cuisses: 7 }).ligne.charge, 207);
+});
+test('Sans RM, la charge la plus lourde réussie est retenue', () => {
+  const resultat = suite(undefined, [...faire(40, 12), ...faire(45, 10), ...faire(50, 6)]);
+  egal([resultat.action, resultat.ligne.charge], ['trouver', 45]);
+  egal([chargeSuivante(40, 12, PRESCRIPTION, {}), chargeSuivante(40, 10, PRESCRIPTION, {}), chargeSuivante(40, 5, PRESCRIPTION, {})],
+    [45, 40, 35]);
+});
+test('Après plus de 14 jours, la charge du jour est allégée', () => {
+  const jour = (derniere) => objectifDuJour({ ...LIGNE, derniere, objectifRepetitions: 11 }, PRESCRIPTION, {}, DATE);
+  egal(jour('2026-12-07T10:00:00.000Z'), { charge: 45, repetitions: 8, reprise: true });
+  egal(jour('2026-12-08T10:00:00.000Z'), { charge: 50, repetitions: 11, reprise: false });
+});
+test('Au poids du corps, 3 réussites mènent à une variante plus difficile', () => {
+  const pompes = prescrire(exo('pompes'), 'volume', 'debutant');
+  const ligne = { exerciceId: 'pompes', rm: null, charge: null, reussites: 2, echecs: 0 };
+  const resultat = suite(ligne, faire(null, 12, 12, 12), pompes);
+  egal([resultat.action, resultat.remplacant, resultat.ligne.charge], ['variante', 'pompes_pieds_sureleves', null]);
+  egal([variante('pompes', -1), variante('releve_jambes', 1), variante('squat_barre', 1)], ['pompes_genoux', null, null]);
+});
+
+// ---------- Séance et remplacement ----------
+
+test('Une série refuse une charge vide ou des répétitions à virgule', () => {
+  const barre = exo('squat_barre');
+  egal([lireSerie(barre, '', '8').champ, lireSerie(barre, '50', '8,5').champ, lireSerie(barre, '50', '').champ],
+    ['charge', 'repetitions', 'repetitions']);
+  egal([lireSerie(barre, '52,5', '0'), lireSerie(exo('pompes'), undefined, '15')],
+    [{ charge: 52.5, repetitions: 0 }, { charge: null, repetitions: 15 }]);
+});
+test('Les alternatives visent le même muscle, sans charge à la maison', () => {
+  const salle = alternatives('presse_pectoraux', ['presse_pectoraux', 'ecarte_pectoraux'], 'salle');
+  egal(salle.every((e) => e.muscle === 'pectoraux') && !salle.some((e) => e.id === 'ecarte_pectoraux'), true);
+  egal(alternatives('pompes', ['pompes'], 'maison').some(avecCharge), false);
+});
+test('Un remplacement change une seule séance et adapte les séries', () => {
+  const programme = creerProgramme(PROFIL, DATE);
+  const change = remplacerDansProgramme(programme, 'haut_a', 'presse_pectoraux', 'ecarte_poulie', PROFIL);
+  egal(change.seances[0].exercices[0], prescrire(exo('ecarte_poulie'), 'volume', 'debutant'));
+  egal(change.seances[1], programme.seances[1]);
+});
+
+test('Corriger une séance repart de la situation d\'avant', () => {
+  const seance = { id: 's1', exercices: [PRESCRIPTION, prescrire(exo('curl_machine'), 'volume', 'debutant')] };
+  const series = (repetitions) => [1, 2, 3].map((numero) => (
+    { exerciceId: 'developpe_couche', numero, chargeRealisee: 50, repetitionsRealisees: repetitions }));
+  const calcul = (repetitions) => calculerDecisions({
+    seance, series: series(repetitions), lignes: [{ ...LIGNE, reussites: 2 }], crans: {}, date: DATE });
+  egal([calcul(12).nouvelles[0].charge, calcul(10).nouvelles[0].charge], [52.5, 50]);
+  egal(calcul(12).decisions.length, 1); // le curl n'a pas été fait
+});
+test('Seules les charges décidées par la séance sont recalculées', () => {
+  const lignes = [{ exerciceId: 'squat_barre', seanceId: 's1' }, { exerciceId: 'pompes', seanceId: 's2' }, { exerciceId: 'crunch' }];
+  egal(lignesModifiables({ id: 's1', avant: { lignes: [] } }, lignes).map((l) => l.exerciceId), ['squat_barre']);
+  egal(lignesModifiables({ id: 's1' }, lignes), []);
+});
+
+// ---------- Repos, échauffement, calendrier et graphique ----------
+
+test('Le repos choisi pour un exercice passe avant le repos général', () => {
+  const e = { exerciceId: 'squat_barre', repos: 120 };
+  egal([reposEffectif(e, undefined), reposEffectif(e, { defaut: 90 }), reposEffectif(e, { defaut: 90, exercices: { squat_barre: 200 } })],
+    [120, 90, 200]);
+  egal([changerRepos(120, 15), changerRepos(15, -15), changerRepos(600, 15)], [135, 15, 600]);
+});
+test('Les réglages incorrects sont ignorés à l\'import', () => {
+  const reglages = [
+    { cle: 'repos', valeur: { defaut: 5, exercices: { squat_barre: 90, inconnu: 90, pompes: '<b>' } } },
+    { cle: 'calendrier', valeur: { heures: { 1: '18:30', 2: '25:00', 9: '10:00' }, rappel: 'x' } }
+  ];
+  const lus = verifierSauvegarde(creerSauvegarde({ ...DONNEES, reglages }, DATE)).reglages;
+  egal(lus.find((r) => r.cle === 'repos').valeur, { defaut: null, exercices: { squat_barre: 90 } });
+  egal(lus.find((r) => r.cle === 'calendrier').valeur, { heures: { 1: '18:30' }, rappel: 'veille' });
+});
+test('Chaque séance a un échauffement adapté, sans aucun chiffre', () => {
+  pourChaqueSeance((s, profil) => {
+    const mouvements = echauffement(s.cle, profil.lieu, s.exercices[0].exerciceId);
+    return mouvements.length === 6 && mouvements.every((m) => m && !/\d|undefined/.test(m));
+  });
+  egal(echauffement('jambes_a', 'salle', 'presse_cuisses').at(-1), 'Presse à cuisses, avec une charge très légère');
+});
+test('Le calendrier répète chaque séance à la bonne heure', () => {
+  const profil = validerProfil({ ...SAISIE, typeProgramme: 'ppl', jours: [1, 3, 5] }).profil;
+  const programme = creerProgramme(profil, DATE);
+  const ics = creerCalendrier({ profil, programme, reglage: { heures: { 3: '07:15' }, rappel: 'deux' }, depart: new Date(2026, 11, 23, 6) });
+  egal(ics.match(/BEGIN:VEVENT/g).length, 3);
+  egal(ics.match(/BEGIN:VALARM/g).length, 6);
+  egal([ics.includes('DTSTART:20261223T071500'), ics.includes('DTEND:20261223T082300'), ics.includes('DTSTART:20261225T180000')], [true, true, true]);
+  egal(ics.match(/RRULE:.*/g)[0].trim(), 'RRULE:FREQ=WEEKLY;INTERVAL=1');
+  egal(ics.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75), true);
+});
+test('En haut / bas, le calendrier respecte l\'alternance', () => {
+  // 3 jours pour 2 séances : le cycle complet dure 2 semaines, donc 6 événements.
+  const profil = validerProfil({ ...SAISIE, jours: [1, 3, 5] }).profil;
+  const ics = creerCalendrier({ profil, programme: creerProgramme(profil, DATE), reglage: {}, depart: new Date(2026, 11, 21, 6) });
+  egal(ics.match(/SUMMARY:.*/g).map((l) => l.trim().split(' ')[2]), ['Haut', 'Bas', 'Haut', 'Bas', 'Haut', 'Bas']);
+  egal(ics.match(/INTERVAL=2/g).length, 6);
+});
+test('Une heure doit être valide', () => egal(['07:15', '24:00', '7:15', ''].map(heureCorrecte), [true, false, false, false]));
+test('Le graphique garde la charge la plus lourde de chaque jour', () => {
+  const seances = [
+    { id: 'a', date: '2026-12-21', statut: 'terminee' }, { id: 'b', date: '2026-12-14', statut: 'terminee' },
+    { id: 'c', date: '2026-12-22', statut: 'en_cours' }];
+  const serie = (seanceId, exerciceId, chargeRealisee) => ({ seanceId, exerciceId, chargeRealisee, repetitionsRealisees: 8 });
+  const points = pointsParExercice(seances, [serie('a', 'squat_barre', 60), serie('a', 'squat_barre', 65),
+    serie('b', 'squat_barre', 55), serie('c', 'squat_barre', 99), serie('a', 'pompes', null)]);
+  egal([...points], [['squat_barre', [{ date: '2026-12-14', charge: 55 }, { date: '2026-12-21', charge: 65 }]]]);
+});
+test('Les graduations encadrent toujours les valeurs', () => {
+  for (const [min, max] of [[50, 50], [0.5, 2], [47.5, 102.5], [5, 300], [20, 1000]]) {
+    const g = graduations(min, max);
+    if (g[0] > min || g.at(-1) < max || g.length < 2 || g.length > 7) throw new Error(`${min}-${max} : ${g}`);
+  }
+});
+
+// ---------- Lancement ----------
+
+let echecs = 0;
+for (const { nom, action } of tests) {
+  const ligne = document.createElement('li');
+  try {
+    action();
+    ligne.textContent = `Réussi : ${nom}`;
+  } catch (erreur) {
+    echecs += 1;
+    ligne.className = 'erreur';
+    ligne.textContent = `Échec : ${nom} (${erreur.message})`;
+  }
+  document.getElementById('liste').append(ligne);
+}
+document.getElementById('resume').textContent = echecs === 0
+  ? `Tous les tests sont réussis (${tests.length} sur ${tests.length}).`
+  : `${echecs} test(s) en échec sur ${tests.length}.`;

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>FollowGym</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Suivi de séances de musculation, hors ligne et sans compte.">
+
+  <!-- Interdit à la page de contacter un autre site que le sien. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+
+  <!-- Couleur autour de la page. -->
+  <meta name="theme-color" content="#ffffff">
+
+  <!-- Réglages pour l'installation sur l'écran d'accueil de l'iPhone. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="FollowGym">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icones/icone-180.png">
+  <link rel="icon" type="image/png" href="icones/icone-192.png">
+
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+
+  <!-- Bandeau affiché seulement quand une nouvelle version est prête. -->
+  <div id="bandeau-maj" class="bandeau" role="status" hidden>
+    <span>Une nouvelle version est prête.</span>
+    <button type="button" id="bouton-maj">Mettre à jour</button>
+  </div>
+
+  <main id="contenu">
+    <noscript>FollowGym a besoin de JavaScript pour fonctionner. Active-le dans les réglages de Safari.</noscript>
+  </main>
+
+  <nav class="onglets" aria-label="Navigation principale">
+    <a href="#aujourdhui" data-onglet="aujourdhui">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5v5M6 7v10M18 7v10M21 9.5v5M6 12h12"/></svg>
+      <span>Aujourd'hui</span>
+    </a>
+    <a href="#programme" data-onglet="programme">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4"/></svg>
+      <span>Programme</span>
+    </a>
+    <a href="#historique" data-onglet="historique">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>
+      <span>Historique</span>
+    </a>
+    <a href="#reglages" data-onglet="reglages">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+      <span>Réglages</span>
+    </a>
+  </nav>
+
+</body>
+</html>

@@ -1,0 +1,315 @@
+/* Couleurs de l'app. Le fond reste blanc, même si l'iPhone est en mode sombre. */
+:root {
+  color-scheme: light;
+  --fond: #ffffff;
+  --gris: #f3f3f5;         /* boutons secondaires et champs */
+  --texte: #000000;
+  --texte-doux: #5c5c61;
+  --ligne: #e4e4e8;
+  --bordure: #85858b;
+  --rouge: #c8102e;
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+html {
+  font: 17px/1.4 system-ui, sans-serif;
+  /* Sur iPhone, cette ligne suit la taille de texte choisie dans iOS. */
+  font: -apple-system-body;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--fond);
+  color: var(--texte);
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 1rem) 1rem
+           calc(env(safe-area-inset-bottom) + 6.5rem);
+}
+
+h1 { font-size: min(2rem, 13vw); line-height: 1.15; margin: 0 0 1rem; }
+h1:focus { outline: none; }
+h2 { font-size: min(1.2rem, 10vw); margin: 0 0 0.5rem; }
+p { margin: 0 0 0.75rem; }
+
+.date { color: var(--rouge); font-weight: 600; margin-bottom: 0.25rem; }
+.doux { color: var(--texte-doux); }
+
+/* Les blocs sont séparés par du vide, sans cadre. */
+.carte { margin: 0 0 2rem; }
+.carte > :last-child { margin-bottom: 0; }
+.carte ol { margin: 0; padding-left: 1.4rem; }
+.carte li { margin-bottom: 0.4rem; }
+
+/* Liste « libellé : valeur » de l'écran Réglages. */
+.infos { margin: 0; }
+.infos div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--ligne);
+}
+.infos div:first-child { padding-top: 0; }
+.infos div:last-child { border-bottom: 0; padding-bottom: 0; }
+.infos dd { margin: 0; color: var(--texte-doux); }
+
+/* Bandeau de mise à jour. */
+.bandeau {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: calc(env(safe-area-inset-top) + 0.5rem) 1rem 0.5rem;
+  background: var(--fond);
+  border-bottom: 1px solid var(--ligne);
+}
+.bandeau:not([hidden]) + main { padding-top: 1rem; }
+
+/* Boutons. « .bouton » donne la même apparence à un lien ou à un choix de fichier. */
+button, .bouton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--rouge);
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+button.secondaire, .bouton.secondaire { background: var(--gris); color: var(--texte); }
+button.lien { width: 100%; background: none; color: var(--rouge); }
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.25rem 0; }
+.actions > * { flex: 1 1 8rem; }
+.pile { display: grid; gap: 0.75rem; margin-bottom: 0.75rem; }
+.infos + .bouton { width: 100%; margin-top: 1rem; }
+
+/* Le champ de fichier est invisible, mais reste utilisable au clavier et par VoiceOver. */
+.bouton input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.bouton:focus-within { outline: 3px solid var(--rouge); outline-offset: 2px; }
+
+/* Formulaire du profil. */
+.champ { margin-bottom: 1rem; }
+.champ label, legend { display: block; margin-bottom: 0.4rem; padding: 0; font-weight: 600; }
+.champ input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--bordure);
+  border-radius: 0.75rem;
+  background: var(--fond);
+  color: var(--texte);
+  font: inherit;
+}
+.champ input[aria-invalid="true"] { border: 2px solid var(--rouge); }
+fieldset { min-width: 0; margin: 0 0 1.25rem; padding: 0; border: 0; }
+.choix .options { border-top: 1px solid var(--ligne); border-bottom: 1px solid var(--ligne); }
+.choix label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 48px;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--ligne);
+  cursor: pointer;
+}
+.choix label:last-child { border-bottom: 0; }
+.choix input { flex: none; width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--rouge); }
+.jours .options { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.jours label { position: relative; cursor: pointer; }
+.jours input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.jours span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3.2rem;
+  min-height: 44px;
+  padding: 0 0.6rem;
+  border: 1px solid var(--bordure);
+  border-radius: 0.75rem;
+  background: var(--fond);
+}
+.jours input:checked + span { border-color: var(--rouge); background: var(--rouge); color: #ffffff; font-weight: 600; }
+.jours input:focus-visible + span { outline: 3px solid var(--rouge); outline-offset: 2px; }
+
+.erreur { margin: 0.4rem 0 0; color: var(--rouge); font-weight: 600; }
+.succes { margin: 0.4rem 0 0; }
+.erreur:empty, .succes:empty, .conseil:empty, #message:empty { display: none; }
+.conseil { padding: 0.75rem 1rem; border-radius: 0.75rem; background: var(--gris); }
+
+/* Liste des exercices d'une séance. */
+.exercices { margin: 0; padding: 0; list-style: none; }
+.exercices li { margin: 0; padding: 0.65rem 0; border-top: 1px solid var(--ligne); }
+.exercices li:last-child { padding-bottom: 0; }
+.carte > .exercices:first-child li:first-child { border-top: 0; padding-top: 0; }
+.detail { display: block; }
+
+/* Écran « Mes RM ». */
+.essai legend { float: left; width: 100%; margin-bottom: 0.6rem; }
+.essai legend + * { clear: both; }
+.duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)); gap: 0 0.75rem; }
+.duo .champ { margin-bottom: 0; }
+.duo label { font-weight: 400; }
+.resultat { margin: 0.6rem 0 0; font-weight: 600; }
+.resultat:empty { display: none; }
+summary { min-height: 44px; padding: 0.6rem 0; color: var(--rouge); font-weight: 600; cursor: pointer; }
+
+/* Historique. */
+.liste-seances { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ligne); }
+.liste-seances li + li { border-top: 1px solid var(--ligne); }
+.ligne-seance { width: 100%; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; border-radius: 0; background: none; color: var(--texte); font-weight: 400; text-align: left; }
+.correction + .correction { margin-top: 0.9rem; }
+
+/* Séance en cours. */
+.large { width: 100%; }
+.series { margin: 0 0 1rem; padding: 0; list-style: none; }
+.series li { margin: 0; padding: 0.6rem 0; border-top: 1px solid var(--ligne); }
+.series li:first-child { border-top: 0; padding-top: 0; }
+.series li:last-child { padding-bottom: 0; }
+.faite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.faite .lien, .gauche.lien { width: auto; padding: 0.25rem 0; }
+.saisie .duo { margin: 0.6rem 0 0.9rem; }
+.compteur { display: flex; gap: 0.4rem; }
+.compteur input { flex: 1 1 3rem; width: 0; min-width: 0; padding: 0.5rem 0.2rem; text-align: center; font-weight: 600; }
+.compteur button { flex: none; width: 44px; padding: 0; font-size: 1.3rem; }
+.saisie .duo { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.6rem), 1fr)); gap: 0.75rem; }
+.ligne-reglage, .jour-type { flex-wrap: wrap; justify-content: space-between; }
+.ligne-reglage { display: flex; align-items: center; gap: 0.5rem; margin: 1rem 0; }
+.jour-type select { flex: 1 1 11rem; min-width: 0; }
+select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--bordure);
+  border-radius: 0.75rem;
+  background: var(--fond);
+  color: var(--texte);
+  font: inherit;
+}
+.repos {
+  position: sticky;
+  bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 1rem;
+  padding: 0.6rem 0.6rem 0.6rem 1.1rem;
+  border-radius: 1rem;
+  background: var(--rouge);
+  color: #ffffff;
+  font-size: min(1.3rem, 9vw);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.repos span { flex: 1; }
+.repos button { padding: 0.4rem 0.7rem; background: #ffffff; color: var(--rouge); font-size: min(1rem, 5vw); }
+.invisible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.action-augmenter, .action-trouver, .action-variante { color: var(--rouge); font-weight: 600; }
+.action-garder, .action-baisser { font-weight: 600; }
+.case { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; margin-bottom: 0.75rem; }
+.case input { width: 1.3rem; height: 1.3rem; accent-color: var(--rouge); }
+details[open] > summary { margin-bottom: 0.5rem; }
+
+/* Lignes « nom à gauche, valeur à droite ». */
+.ligne, .rappel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; }
+.ligne > :first-child, .rappel > :first-child { flex: 1 1 9rem; }
+.valeur { text-align: right; }
+.rappel { margin: 1rem 0; padding: 0.75rem 1rem; border: 1px solid var(--ligne); border-radius: 0.75rem; }
+h1 + .doux { margin-bottom: 1.25rem; }
+button.large { margin-bottom: 1.5rem; }
+.menu { margin-bottom: 2rem; border-top: 1px solid var(--ligne); }
+.menu a { display: flex; flex-direction: column; justify-content: center; min-height: 48px; padding: 0.5rem 1.5rem 0.5rem 0; position: relative; border-bottom: 1px solid var(--ligne); color: var(--texte); text-decoration: none; }
+.menu a::after { content: '›' / ''; position: absolute; right: 0.25rem; color: var(--texte-doux); }
+.retour { display: inline-flex; align-items: center; min-height: 44px; color: var(--rouge); font-weight: 600; text-decoration: none; }
+.seance-programme { margin-bottom: 1rem; border-bottom: 1px solid var(--ligne); padding-bottom: 0.5rem; }
+summary { color: var(--texte); }
+.options-seance .lien { justify-content: flex-start; padding-left: 0; }
+.reglage-repos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.75rem 0; border-top: 1px solid var(--ligne); }
+.reglage-repos .compteur { align-items: center; }
+.reglage-repos output { min-width: 5rem; text-align: center; font-weight: 600; }
+.choix input[type="time"] { flex: none; width: auto; height: auto; min-width: 6.5rem; min-height: 44px; padding: 0.3rem 0.6rem; border: 1px solid var(--bordure); border-radius: 0.75rem; background: var(--fond); color: var(--texte); font: inherit; }
+
+/* Graphique. */
+.legende { margin: 0 0 0.75rem; padding: 0; list-style: none; }
+.legende li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; padding: 0.2rem 0; }
+.legende li > span:first-of-type { flex: 1 1 8rem; }
+.trait { flex: none; }
+#graphique > svg { display: block; max-width: 100%; touch-action: pan-y; }
+.lecture { display: flex; flex-wrap: wrap; gap: 0 1rem; min-height: 3rem; padding: 0.5rem 0; }
+.lecture .trait { margin-right: 0.35rem; }
+table { width: 100%; margin-bottom: 1rem; border-collapse: collapse; }
+caption { padding: 0.4rem 0; text-align: left; font-weight: 600; }
+th, td { padding: 0.4rem 0; border-top: 1px solid var(--ligne); text-align: left; font-weight: 400; }
+th:last-child, td:last-child { text-align: right; }
+
+/* Fenêtre de confirmation. */
+dialog {
+  max-height: calc(100dvh - 4rem);
+  overflow-y: auto;
+  width: min(24rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--fond);
+  color: var(--texte);
+}
+dialog::backdrop { background: rgb(0 0 0 / 50%); }
+dialog .actions { margin-bottom: 0; }
+
+/* Barre d'onglets, fixée en bas de l'écran. */
+.onglets {
+  position: fixed;
+  inset: auto 0 0 0;
+  display: flex;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--fond);
+  border-top: 1px solid var(--ligne);
+}
+.onglets a {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 50px;
+  padding: 0.4rem 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: var(--texte-doux);
+  text-decoration: none;
+  /* Limité à 15px pour que les quatre noms tiennent côte à côte. */
+  font-size: min(0.68rem, 15px);
+  -webkit-tap-highlight-color: transparent;
+}
+.onglets a[aria-current="page"] { color: var(--rouge); font-weight: 600; }
+.onglets svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+a:focus-visible, button:focus-visible {
+  outline: 3px solid var(--rouge);
+  outline-offset: -3px;
+}
