@@ -2,6 +2,8 @@
 
 import { lireReglage, toutLire } from '../db.js';
 import { dureeEstimee } from '../calculs.js';
+import { heureDuJour } from '../calendrier.js';
+import { MINUTES_ECHAUFFEMENT } from '../echauffement.js';
 import { dateLocale, dessinerExercices, echapper, formaterDate, formaterJour } from '../interface.js';
 import { prochainesSeances, seancesRatees } from '../programme.js';
 import { exportARappeler } from '../sauvegarde.js';
@@ -14,16 +16,12 @@ function dateDuJour() {
   return texte.charAt(0).toUpperCase() + texte.slice(1);
 }
 
-// Vrai si l'app a été ouverte depuis l'écran d'accueil.
-function estInstallee() {
-  return navigator.standalone === true
-    || window.matchMedia('(display-mode: standalone)').matches;
-}
-
 export async function afficherAujourdhui(contenu, { profil, programme, allerVers }) {
   const maintenant = new Date();
   const { progression, seances } = await toutLire();
   const charges = new Map(progression.map((ligne) => [ligne.exerciceId, ligne.charge]));
+  const repos = await lireReglage('repos');
+  const calendrier = await lireReglage('calendrier');
   const rappel = exportARappeler(await lireReglage('dernierExport'), profil.creeLe, maintenant);
   const enCours = seanceEnCours(seances);
   const faite = seances.find((s) => s.statut === 'terminee' && s.date === dateLocale(maintenant));
@@ -35,56 +33,43 @@ export async function afficherAujourdhui(contenu, { profil, programme, allerVers
   const ratees = seancesRatees(programme, seances, maintenant)
     .filter(({ seance: ratee }) => !(duJour && ratee.cle === seance.cle));
 
+  const heure = heureDuJour(calendrier, date.getDay() || 7);
+  const minutes = dureeEstimee(seance.exercices, repos) + MINUTES_ECHAUFFEMENT;
+
   contenu.innerHTML = `
     <p class="date">${dateDuJour()}</p>
-    <h1>Aujourd'hui</h1>
-    ${rappel ? `
-      <section class="carte">
-        <h2>Pense à sauvegarder</h2>
-        <p>Ta dernière sauvegarde a plus de 14 jours, ou tu n'en as pas encore fait.</p>
-        <a class="bouton" href="#reglages">Sauvegarder mes données</a>
-      </section>` : ''}
     ${enCours ? dessinerEnCours(enCours) : `
+      <h1>${titre(faite, duJour, seance)}</h1>
+      <p class="doux">${duJour
+        ? `${calendrier ? `${heure} · ` : ''}Environ ${minutes} min, échauffement compris`
+        : `Prochaine séance : ${echapper(seance.nom)}, ${formaterJour(date).toLowerCase()}${calendrier ? ` à ${heure}` : ''}`}</p>
+      ${duJour ? `<button type="button" class="large" data-commencer="${seance.cle}">Commencer</button>` : ''}
       ${ratees.map(({ date: prevue, seance: ratee }) => `
-        <section class="carte">
-          <h2>Séance à rattraper : ${echapper(ratee.nom)}</h2>
-          <p class="doux">Prévue ${formaterJour(prevue).toLowerCase()}.</p>
-          <button type="button" class="secondaire" data-commencer="${ratee.cle}">Rattraper aujourd'hui</button>
-        </section>`).join('')}
+        <div class="rappel">
+          <span><strong>${echapper(ratee.nom)}</strong> à rattraper<span class="detail doux">Prévue ${formaterJour(prevue).toLowerCase()}</span></span>
+          <button type="button" class="secondaire" data-commencer="${ratee.cle}" aria-label="Rattraper ${echapper(ratee.nom)}">Rattraper</button>
+        </div>`).join('')}
       <section class="carte">
-        <h2>${titre(faite, duJour, seance)}</h2>
-        ${duJour ? '' : `<p>Prochaine séance : <strong>${echapper(seance.nom)}</strong>, ${formaterJour(date).toLowerCase()}.</p>`}
-        ${duJour ? `
-          <div class="pile">
-            <button type="button" data-commencer="${seance.cle}">Commencer la séance</button>
-            <button type="button" class="secondaire" data-commencer="${seance.cle}" data-ailleurs>
-              ${profil.lieu === 'salle' ? 'La faire à la maison, sans matériel' : 'La faire à la salle'}
-            </button>
-          </div>` : ''}
-        <p class="doux">Environ ${dureeEstimee(seance.exercices)} min, sans l'échauffement</p>
+        <h2>${duJour ? 'Au programme' : `À venir : ${echapper(seance.nom)}`}</h2>
         ${dessinerExercices(seance.exercices, charges)}
       </section>
-      <section class="carte">
-        <details>
-          <summary>Faire une autre séance aujourd'hui</summary>
-          <div class="pile">
-            ${programme.seances.map((s) => `
-              <button type="button" class="secondaire" data-commencer="${s.cle}">${echapper(s.nom)}</button>`).join('')}
-          </div>
-        </details>
-      </section>`}
+      <details>
+        <summary>Autres séances</summary>
+        <div class="pile">
+          ${duJour ? `
+            <button type="button" class="secondaire" data-commencer="${seance.cle}" data-ailleurs>
+              ${echapper(seance.nom)} ${profil.lieu === 'salle' ? 'à la maison, sans matériel' : 'à la salle'}
+            </button>` : ''}
+          ${programme.seances.filter((s) => !duJour || s.cle !== seance.cle).map((s) => `
+            <button type="button" class="secondaire" data-commencer="${s.cle}">${echapper(s.nom)}</button>`).join('')}
+        </div>
+      </details>`}
     <p id="erreur-generale" class="erreur" role="alert"></p>
-    ${estInstallee() ? '' : `
-      <section class="carte">
-        <details>
-          <summary>Installer sur iPhone</summary>
-          <ol>
-            <li>Ouvre cette page dans Safari.</li>
-            <li>Touche le bouton Partager.</li>
-            <li>Choisis « Sur l'écran d'accueil », puis « Ajouter ».</li>
-          </ol>
-        </details>
-      </section>`}
+    ${rappel ? `
+      <div class="rappel">
+        <span>Pense à sauvegarder tes données</span>
+        <a class="bouton secondaire" href="#reglages">Sauvegarder</a>
+      </div>` : ''}
   `;
 
   for (const bouton of contenu.querySelectorAll('[data-commencer]')) {
@@ -107,15 +92,13 @@ export async function afficherAujourdhui(contenu, { profil, programme, allerVers
 }
 
 function titre(faite, duJour, seance) {
-  if (faite) return `Séance du jour terminée : ${echapper(faite.nom)}`;
-  return duJour ? `Séance du jour : ${echapper(seance.nom)}` : 'Jour de repos';
+  if (faite) return 'Séance terminée';
+  return duJour ? echapper(seance.nom) : 'Jour de repos';
 }
 
 function dessinerEnCours(seance) {
   return `
-    <section class="carte">
-      <h2>Séance en cours : ${echapper(seance.nom)}</h2>
-      <p class="doux">Commencée le ${formaterDate(seance.debut)}. Tes séries validées sont enregistrées.</p>
-      <a class="bouton" href="#seance">Reprendre la séance</a>
-    </section>`;
+    <h1>${echapper(seance.nom)}</h1>
+    <p class="doux">Séance en cours, commencée le ${formaterDate(seance.debut)}</p>
+    <a class="bouton large" href="#seance">Reprendre</a>`;
 }

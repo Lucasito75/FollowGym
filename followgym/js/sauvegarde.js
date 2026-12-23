@@ -1,6 +1,8 @@
 // Export et import des données, et rappel de sauvegarde.
 
 import { TABLES } from './db.js';
+import { LIMITES_REPOS } from './calculs.js';
+import { RAPPELS, heureCorrecte } from './calendrier.js';
 import { EXERCICES } from './exercices.js';
 import { validerProfil } from './profil.js';
 import { programmeCorrect, progressionCorrecte } from './programme.js';
@@ -74,19 +76,42 @@ export function verifierSauvegarde(texte) {
     throw new Error('Cette sauvegarde est abîmée : les séances sont incorrectes.');
   }
 
-  // Seuls les crans connus et corrects sont repris parmi les réglages.
-  const crans = donnees.reglages.find((r) => r.cle === 'crans')?.valeur;
-  donnees.reglages = estObjet(crans)
-    ? [{
-      cle: 'crans',
-      valeur: Object.fromEntries(Object.entries(crans)
-        .filter(([id, cran]) => EXERCICES.has(id) && Number.isFinite(cran) && cran > 0 && cran <= 50))
-    }]
-    : [];
+  donnees.reglages = reglagesCorrects(donnees.reglages);
 
   // La sauvegarde importée compte comme dernier export.
   donnees.reglages.push({ cle: 'dernierExport', valeur: fichier.exporteLe });
   return donnees;
+}
+
+// Ne garde que les réglages connus et corrects : crans, repos et calendrier.
+function reglagesCorrects(reglages) {
+  const valeur = (cle) => {
+    const trouve = reglages.find((r) => r.cle === cle)?.valeur;
+    return estObjet(trouve) ? trouve : {};
+  };
+  const nombres = (objet, min, max) => Object.fromEntries(Object.entries(estObjet(objet) ? objet : {})
+    .filter(([id, n]) => EXERCICES.has(id) && Number.isFinite(n) && n >= min && n <= max));
+  const { defaut, exercices } = valeur('repos');
+  const { heures, rappel, exporte } = valeur('calendrier');
+  return [
+    { cle: 'crans', valeur: nombres(valeur('crans'), 0.1, 50) },
+    {
+      cle: 'repos',
+      valeur: {
+        defaut: Number.isInteger(defaut) && defaut >= LIMITES_REPOS[0] && defaut <= LIMITES_REPOS[1] ? defaut : null,
+        exercices: nombres(exercices, ...LIMITES_REPOS)
+      }
+    },
+    {
+      cle: 'calendrier',
+      valeur: {
+        heures: Object.fromEntries(Object.entries(estObjet(heures) ? heures : {})
+          .filter(([jour, heure]) => /^[1-7]$/.test(jour) && heureCorrecte(heure))),
+        rappel: RAPPELS.some((r) => r.valeur === rappel) ? rappel : 'veille',
+        ...(typeof exporte === 'string' ? { exporte } : {})
+      }
+    }
+  ];
 }
 
 function estObjet(valeur) {

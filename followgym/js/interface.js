@@ -53,17 +53,16 @@ export function dessinerExercices(exercices, charges, remplacable = null) {
       ${exercices.map((e) => {
         const exercice = EXERCICES.get(e.exerciceId);
         const connue = charges.get(e.exerciceId);
-        let charge = 'poids du corps';
-        if (avecCharge(exercice)) {
-          charge = connue === undefined ? 'charge à trouver' : formaterCharge(connue);
-          if (connue !== undefined && exercice.materiel === 'halteres') charge += ' par haltère';
-        }
+        let charge = 'Poids du corps';
+        if (avecCharge(exercice)) charge = connue === undefined ? 'À trouver' : formaterCharge(connue);
         return `
           <li>
-            <strong>${exercice.nom}</strong>${avecCharge(exercice) ? ` <span class="doux">· ${MATERIELS[exercice.materiel].libelle}</span>` : ''}
-            <span class="detail">${e.series} séries de ${e.repetitionsMin} à ${e.repetitionsMax} · ${charge}</span>
-            <span class="detail doux">Repos : ${formaterRepos(e.repos)}</span>
-            ${remplacable ? `<button type="button" class="lien gauche" data-remplacer="${e.exerciceId}" data-seance="${remplacable}" aria-label="Remplacer ${exercice.nom}">Remplacer</button>` : ''}
+            <div class="ligne">
+              <span><strong>${exercice.nom}</strong>
+                <span class="detail doux">${avecCharge(exercice) ? `${MATERIELS[exercice.materiel].libelle} · ` : ''}${e.series} × ${e.repetitionsMin} à ${e.repetitionsMax}</span></span>
+              <span class="valeur">${charge}${exercice.materiel === 'halteres' && connue !== undefined ? '<span class="detail doux">par haltère</span>' : ''}</span>
+            </div>
+            ${remplacable ? `<button type="button" class="lien gauche" data-remplacer="${e.exerciceId}" data-seance="${remplacable}" aria-label="Remplacer ${exercice.nom}" hidden>Remplacer</button>` : ''}
           </li>`;
       }).join('')}
     </ul>`;

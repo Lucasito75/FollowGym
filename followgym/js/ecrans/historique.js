@@ -1,7 +1,8 @@
 // Onglet « Historique » : séances terminées, détail, correction et suppression.
 
-import { toutLire } from '../db.js';
-import { EXERCICES, avecCharge } from '../exercices.js';
+import { ecrireReglage, lireReglage, toutLire } from '../db.js';
+import { EXERCICES, MATERIELS, avecCharge } from '../exercices.js';
+import { COULEURS, dessinerGraphique, pointsParExercice, trait } from '../graphique.js';
 import { corrigerSeance, supprimerSeance } from '../seance.js';
 import {
   confirmer, dessinerDecisions, echapper, formaterCharge, formaterDate, formaterJour
@@ -21,6 +22,72 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
       .sort((a, b) => ordre.indexOf(a.exerciceId) - ordre.indexOf(b.exerciceId) || a.numero - b.numero);
   };
 
+  // Exercices affichés sur le graphique : Map(id → couleur). Chacun garde sa couleur.
+  const affiches = new Map();
+  function afficherExercice(id) {
+    const libre = COULEURS.find((c) => ![...affiches.values()].includes(c));
+    if (libre) affiches.set(id, libre);
+  }
+  const memorises = await lireReglage('graphique');
+  {
+    const points = pointsParExercice(seances, series);
+    const parDefaut = [...points].sort((a, b) => b[1].length - a[1].length).slice(0, 3).map(([id]) => id);
+    const gardes = Array.isArray(memorises) ? memorises.filter((id) => points.has(id)) : [];
+    for (const id of gardes.length ? gardes : parDefaut) afficherExercice(id);
+  }
+
+  function dessinerEvolution() {
+    const zone = contenu.querySelector('#evolution');
+    const points = pointsParExercice(terminees, series);
+    for (const id of affiches.keys()) if (!points.has(id)) affiches.delete(id);
+    if (points.size === 0) return;
+    const lignes = [...affiches].map(([id, couleur]) => ({ id, couleur, points: points.get(id) }));
+    const ouvert = zone.querySelector('#choix-exercices')?.open;
+    const nomLong = (id) => {
+      const e = EXERCICES.get(id);
+      return `${e.nom} <span class="doux">· ${MATERIELS[e.materiel].libelle}</span>`;
+    };
+
+    zone.innerHTML = `
+      <h2>Évolution des charges <span class="doux">(kg)</span></h2>
+      <ul class="legende">
+        ${lignes.map((l) => {
+          const ecart = Math.round((l.points.at(-1).charge - l.points[0].charge) * 100) / 100;
+          return `<li>${trait(l.couleur)}<span>${nomLong(l.id)}</span>
+            <strong>${formaterCharge(l.points.at(-1).charge)}</strong>
+            <span class="doux">${ecart > 0 ? '+' : ''}${ecart ? formaterCharge(ecart) : 'stable'}</span></li>`;
+        }).join('')}
+      </ul>
+      <div id="graphique">${lignes.length ? '' : '<p class="doux">Choisis au moins un exercice.</p>'}</div>
+      <details id="choix-exercices" ${ouvert ? 'open' : ''}>
+        <summary>Choisir les exercices</summary>
+        <p class="doux">${COULEURS.length} au maximum.</p>
+        ${[...points.keys()].map((id) => `
+          <label class="case"><input type="checkbox" value="${id}" ${affiches.has(id) ? 'checked' : ''}
+            ${!affiches.has(id) && affiches.size === COULEURS.length ? 'disabled' : ''}> <span>${nomLong(id)}</span></label>`).join('')}
+      </details>
+      ${lignes.length ? `
+        <details>
+          <summary>Voir les valeurs</summary>
+          ${lignes.map((l) => `
+            <table>
+              <caption>${nomLong(l.id)}</caption>
+              <tr><th scope="col">Date</th><th scope="col">Charge maximale</th></tr>
+              ${l.points.map((p) => `<tr><td>${formaterDate(`${p.date}T12:00:00`)}</td><td>${formaterCharge(p.charge)}</td></tr>`).join('')}
+            </table>`).join('')}
+        </details>` : ''}
+    `;
+    if (lignes.length) dessinerGraphique(zone.querySelector('#graphique'), lignes);
+    zone.querySelector('#choix-exercices').addEventListener('change', (evenement) => {
+      const { value: id, checked } = evenement.target;
+      if (checked) afficherExercice(id);
+      else affiches.delete(id);
+      ecrireReglage('graphique', [...affiches.keys()]).catch(() => {});
+      dessinerEvolution();
+      contenu.querySelector(`#choix-exercices input[value="${id}"]`).focus({ preventScroll: true });
+    });
+  }
+
   function dessinerListe(message = '') {
     contenu.innerHTML = `
       <h1 tabindex="-1">Historique</h1>
@@ -30,6 +97,8 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
           <h2>Aucune séance terminée</h2>
           <p class="doux">Chaque séance terminée apparaîtra ici avec sa date et ses charges.</p>
         </section>` : `
+        <section id="evolution" class="carte"></section>
+        <h2>Séances</h2>
         <ul class="liste-seances">
           ${terminees.map((s, i) => {
             const nombre = seriesDe(s).length;
@@ -42,6 +111,7 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
           }).join('')}
         </ul>`}
     `;
+    if (terminees.length) dessinerEvolution();
     for (const bouton of contenu.querySelectorAll('[data-ouvrir]')) {
       bouton.addEventListener('click', () => dessinerDetail(terminees[bouton.dataset.ouvrir]));
     }

@@ -3,7 +3,9 @@
 import { ecrireReglage, lireReglage, toutEffacer, toutLire, toutRemplacer } from '../db.js';
 import { libelle, libelleJours } from '../profil.js';
 import { creerCsv, creerSauvegarde, enregistrerFichier, verifierSauvegarde } from '../sauvegarde.js';
-import { confirmer, dateLocale, echapper, formaterDate } from '../interface.js';
+import { confirmer, dateLocale, echapper, formaterDate, formaterRepos } from '../interface.js';
+
+const CHOIX_REPOS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
 
 // Demande au service worker quelle version il a enregistrée.
 function lireVersionHorsLigne() {
@@ -33,6 +35,7 @@ function texteDernierExport(date) {
 
 // « recharger » redessine l'app après un import ou un effacement.
 export async function afficherReglages(contenu, { profil, recharger }) {
+  const repos = (await lireReglage('repos')) || {};
   const dernierExport = await lireReglage('dernierExport');
 
   contenu.innerHTML = `
@@ -53,9 +56,20 @@ export async function afficherReglages(contenu, { profil, recharger }) {
       <a class="bouton secondaire" href="#profil">Modifier mon profil</a>
     </section>
     <section class="carte">
+      <h2>Minuteur de repos</h2>
+      <label class="ligne-reglage">Repos entre les séries
+        <select id="repos-defaut">
+          <option value="">Conseillé par l'app</option>
+          ${[...new Set([...CHOIX_REPOS, ...(repos.defaut ? [repos.defaut] : [])])].sort((a, b) => a - b).map((s) => `
+            <option value="${s}" ${s === repos.defaut ? 'selected' : ''}>${formaterRepos(s)}</option>`).join('')}
+        </select>
+      </label>
+      <p class="doux">Ce choix s'applique à tous les exercices. Tu peux ensuite l'ajuster exercice par exercice pendant la séance.</p>
+      <p id="message-repos" role="status"></p>
+    </section>
+    <section class="carte">
       <h2>Mes données</h2>
-      <p class="doux">Tes données sont uniquement sur cet appareil. Exporte-les régulièrement pour ne pas les perdre.</p>
-      <p id="dernier-export">${texteDernierExport(dernierExport)}</p>
+      <p class="doux" id="dernier-export">${texteDernierExport(dernierExport)}</p>
       <div class="pile">
         <button type="button" id="export-json">Sauvegarder mes données (JSON)</button>
         <button type="button" class="secondaire" id="export-csv">Exporter mes séries (CSV)</button>
@@ -73,6 +87,16 @@ export async function afficherReglages(contenu, { profil, recharger }) {
         ${ligne('Stockage protégé', 'Vérification…', 'etat-stockage')}
         ${ligne('Version', 'Vérification…', 'etat-version')}
       </dl>
+    </section>
+    <section class="carte">
+      <details>
+        <summary>Installer sur iPhone</summary>
+        <ol>
+          <li>Ouvre cette page dans Safari.</li>
+          <li>Touche le bouton Partager.</li>
+          <li>Choisis « Sur l'écran d'accueil », puis « Ajouter ».</li>
+        </ol>
+      </details>
     </section>
   `;
 
@@ -93,6 +117,19 @@ export async function afficherReglages(contenu, { profil, recharger }) {
       }
     });
   }
+
+  contenu.querySelector('#repos-defaut').addEventListener('change', async (evenement) => {
+    const zone = contenu.querySelector('#message-repos');
+    try {
+      await ecrireReglage('repos', { defaut: Number(evenement.target.value) || null, exercices: {} });
+      zone.className = 'succes';
+      zone.textContent = 'Enregistré pour tes prochaines séances.';
+    } catch (erreur) {
+      console.error(erreur);
+      zone.className = 'erreur';
+      zone.textContent = 'Le repos n\'a pas pu être enregistré. Réessaie.';
+    }
+  });
 
   relier('#export-json', 'click', async () => {
     const maintenant = new Date();

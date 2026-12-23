@@ -57,11 +57,24 @@ export function prescrire(exercice, objectif, niveau) {
   };
 }
 
+// Repos choisi par l'utilisateur : pour cet exercice, sinon pour tous, sinon le conseil du coach.
+// reglage : { defaut: secondes ou null, exercices: { id: secondes } }
+export const PAS_REPOS = 15;
+export const LIMITES_REPOS = [15, 600];
+
+export function reposEffectif(prescription, reglage) {
+  return reglage?.exercices?.[prescription.exerciceId] ?? reglage?.defaut ?? prescription.repos;
+}
+
+export function changerRepos(secondes, ecart) {
+  return Math.min(LIMITES_REPOS[1], Math.max(LIMITES_REPOS[0], secondes + ecart));
+}
+
 // Durée estimée en minutes : installation, efforts et repos entre les séries.
-export function dureeEstimee(exercices) {
+export function dureeEstimee(exercices, reglageRepos) {
   const secondes = exercices.reduce((total, e) => total
     + SECONDES_INSTALLATION
     + e.series * e.repetitionsMax * SECONDES_PAR_REPETITION
-    + (e.series - 1) * e.repos, 0);
+    + (e.series - 1) * reposEffectif(e, reglageRepos), 0);
   return Math.round(secondes / 60);
 }

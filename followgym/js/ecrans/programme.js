@@ -1,45 +1,59 @@
 // Onglet « Programme » : les prochaines séances et le détail de chacune.
 
-import { ecrirePlusieurs, toutLire } from '../db.js';
-import { avecCharge } from '../exercices.js';
+import { ecrirePlusieurs, lireReglage, toutLire } from '../db.js';
 import { dureeEstimee } from '../calculs.js';
+import { heureDuJour, signatureCalendrier } from '../calendrier.js';
+import { MINUTES_ECHAUFFEMENT } from '../echauffement.js';
 import { exercicesACharger, prochainesSeances, remplacerDansProgramme } from '../programme.js';
-import { dessinerExercices, echapper, formaterJour } from '../interface.js';
+import { dateLocale, dessinerExercices, echapper, formaterJour } from '../interface.js';
 import { choisirAlternative } from './remplacer.js';
 
 export async function afficherProgramme(contenu, { profil, programme, allerVers }) {
-  const charges = new Map((await toutLire()).progression.map((ligne) => [ligne.exerciceId, ligne.charge]));
+  const { progression, seances } = await toutLire();
+  const charges = new Map(progression.map((ligne) => [ligne.exerciceId, ligne.charge]));
+  const repos = await lireReglage('repos');
+  const calendrier = await lireReglage('calendrier');
+  const perime = calendrier?.exporte && calendrier.exporte !== signatureCalendrier(profil, programme, calendrier);
   const aCharger = exercicesACharger(programme);
-  const manquants = aCharger.filter((e) => e.principal && avecCharge(e) && !charges.has(e.id)).length;
-  const prochaines = prochainesSeances(programme, profil.jours, new Date(), profil.jours.length);
+  const manquants = aCharger.filter((e) => e.principal && !charges.has(e.id)).length;
+  // Une fois la séance du jour terminée, la liste commence au lendemain.
+  const depart = new Date();
+  if (seances.some((s) => s.statut === 'terminee' && s.date === dateLocale(depart))) depart.setDate(depart.getDate() + 1);
+  const prochaines = prochainesSeances(programme, profil.jours, depart, profil.jours.length);
 
   contenu.innerHTML = `
     <h1>Programme</h1>
     <section class="carte">
-      <h2>Prochaines séances</h2>
       <dl class="infos">
-        ${prochaines.map(({ date, aujourdhui, seance }) => `
-          <div><dt>${aujourdhui ? 'Aujourd\'hui' : formaterJour(date)}</dt><dd>${echapper(seance.nom)}</dd></div>`).join('')}
+        ${prochaines.map(({ date, seance }) => `
+          <div><dt>${dateLocale(date) === dateLocale(new Date()) ? 'Aujourd\'hui' : formaterJour(date)}</dt><dd>${echapper(seance.nom)}${calendrier ? `, ${heureDuJour(calendrier, date.getDay() || 7)}` : ''}</dd></div>`).join('')}
       </dl>
-      ${programme.parJour ? '<a class="bouton secondaire" href="#profil-jours">Choisir la séance de chaque jour</a>' : ''}
     </section>
-    ${aCharger.length === 0 ? '' : `
-      <section class="carte">
-        <h2>${manquants ? 'Tes charges de départ' : 'Tes RM sont renseignés'}</h2>
-        <p class="doux">${manquants
-          ? `RM à renseigner pour ${manquants} exercice${manquants > 1 ? 's' : ''}. Sinon, la première séance servira à trouver ta charge.`
-          : 'Tu peux les corriger à tout moment.'}</p>
-        <a class="bouton secondaire" href="#rm">${manquants ? 'Renseigner mes RM' : 'Modifier mes RM'}</a>
-      </section>`}
-    ${conseils(profil).map((texte) => `<p class="conseil">${texte}</p>`).join('')}
+    <nav class="menu" aria-label="Réglages du programme">
+      ${programme.parJour ? '<a href="#profil-jours">Choisir la séance de chaque jour</a>' : ''}
+      <a href="#calendrier">Heures et calendrier iPhone${perime ? '<span class="detail erreur">Ton calendrier n\'est plus à jour</span>' : ''}</a>
+      ${aCharger.length ? `<a href="#rm">Mes RM${manquants ? `<span class="detail doux">${manquants} à renseigner, facultatif</span>` : ''}</a>` : ''}
+    </nav>
+    <h2>Mes séances</h2>
     <p id="erreur-generale" class="erreur" role="alert"></p>
-    ${programme.seances.map((seance) => `
-      <section class="carte">
-        <h2>${echapper(seance.nom)}</h2>
-        <p class="doux">Environ ${dureeEstimee(seance.exercices)} min, sans l'échauffement</p>
+    ${programme.seances.map((seance, i) => `
+      <details class="seance-programme" ${i === 0 ? 'open' : ''}>
+        <summary>${echapper(seance.nom)} <span class="doux">· ${dureeEstimee(seance.exercices, repos) + MINUTES_ECHAUFFEMENT} min</span></summary>
         ${dessinerExercices(seance.exercices, charges, seance.cle)}
-      </section>`).join('')}
+        <button type="button" class="lien gauche" data-modifier>Remplacer un exercice</button>
+      </details>`).join('')}
+    ${conseils(profil).map((texte) => `<p class="doux">${texte}</p>`).join('')}
   `;
+
+  // Les boutons « Remplacer » n'apparaissent qu'à la demande.
+  for (const bouton of contenu.querySelectorAll('[data-modifier]')) {
+    bouton.addEventListener('click', () => {
+      const boutons = [...bouton.parentElement.querySelectorAll('[data-remplacer]')];
+      for (const b of boutons) b.hidden = false;
+      bouton.hidden = true;
+      boutons[0].focus();
+    });
+  }
 
   contenu.addEventListener('click', async (evenement) => {
     const bouton = evenement.target.closest('[data-remplacer]');
