@@ -1,6 +1,6 @@
 // Petits outils d'affichage partagés par les écrans.
 
-import { EXERCICES, MATERIELS, avecCharge } from './exercices.js';
+import { EXERCICES, MATERIELS, avecCharge, imageDe } from './exercices.js';
 
 // Rend un texte sans danger dans du HTML.
 export function echapper(texte) {
@@ -45,6 +45,11 @@ export function formaterRepos(secondes) {
   return reste ? `${minutes} min ${reste}` : `${minutes} min`;
 }
 
+// Petite image d'un exercice : seule la position d'arrivée est visible.
+export function vignette(id) {
+  return `<img class="vignette" src="${imageDe(id)}" alt="" width="112" height="56" loading="lazy" decoding="async">`;
+}
+
 // Liste des exercices d'une séance. « charges » associe un exercice à sa charge.
 // « remplacable » ajoute un bouton Remplacer, avec la clé de la séance.
 export function dessinerExercices(exercices, charges, remplacable = null) {
@@ -58,7 +63,8 @@ export function dessinerExercices(exercices, charges, remplacable = null) {
         return `
           <li>
             <div class="ligne">
-              <span><strong>${exercice.nom}</strong>
+              ${vignette(exercice.id)}
+              <span class="nom"><strong>${exercice.nom}</strong>
                 <span class="detail doux">${avecCharge(exercice) ? `${MATERIELS[exercice.materiel].libelle} · ` : ''}${e.series} × ${e.repetitionsMin} à ${e.repetitionsMax}</span></span>
               <span class="valeur">${charge}${exercice.materiel === 'halteres' && connue !== undefined ? '<span class="detail doux">par haltère</span>' : ''}</span>
             </div>

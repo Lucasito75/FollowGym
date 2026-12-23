@@ -1,7 +1,7 @@
 // Onglet « Historique » : séances terminées, détail, correction et suppression.
 
 import { ecrireReglage, lireReglage, toutLire } from '../db.js';
-import { EXERCICES, MATERIELS, avecCharge } from '../exercices.js';
+import { EXERCICES, GROUPES, MATERIELS, avecCharge, groupeDe } from '../exercices.js';
 import { COULEURS, dessinerGraphique, pointsParExercice, trait } from '../graphique.js';
 import { corrigerSeance, supprimerSeance } from '../seance.js';
 import {
@@ -28,12 +28,37 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
     const libre = COULEURS.find((c) => ![...affiches.values()].includes(c));
     if (libre) affiches.set(id, libre);
   }
-  const memorises = await lireReglage('graphique');
+
+  // Exercices suivis d'un groupe de travail, du plus souvent fait au moins souvent.
+  const suivisDuGroupe = (points, groupe) => [...points]
+    .filter(([id]) => groupeDe(EXERCICES.get(id)) === groupe)
+    .sort((a, b) => b[1].length - a[1].length)
+    .map(([id]) => id);
+
+  // Choix gardé : { groupe, exercices: { poussee: [ids], … } }.
+  const memorise = await lireReglage('graphique');
+  const choix = memorise?.exercices ? memorise : { groupe: null, exercices: {} };
+
+  function choisirGroupe(groupe) {
+    choix.groupe = groupe;
+    affiches.clear();
+    const suivis = suivisDuGroupe(pointsParExercice(terminees, series), groupe);
+    const gardes = (choix.exercices[groupe] ?? []).filter((id) => suivis.includes(id));
+    for (const id of gardes.length ? gardes : suivis) afficherExercice(id);
+  }
+
+  function garderChoix() {
+    ecrireReglage('graphique', choix).catch(() => {});
+  }
+
+  // Au départ : le dernier groupe regardé, sinon celui de la dernière séance.
   {
-    const points = pointsParExercice(seances, series);
-    const parDefaut = [...points].sort((a, b) => b[1].length - a[1].length).slice(0, 3).map(([id]) => id);
-    const gardes = Array.isArray(memorises) ? memorises.filter((id) => points.has(id)) : [];
-    for (const id of gardes.length ? gardes : parDefaut) afficherExercice(id);
+    const points = pointsParExercice(terminees, series);
+    const groupes = Object.keys(GROUPES).filter((g) => suivisDuGroupe(points, g).length);
+    const recent = terminees.flatMap((s) => s.exercices)
+      .find((e) => points.has(e.exerciceId) && groupeDe(EXERCICES.get(e.exerciceId)) !== 'abdos');
+    choisirGroupe(groupes.includes(choix.groupe) ? choix.groupe
+      : recent ? groupeDe(EXERCICES.get(recent.exerciceId)) : groupes[0] ?? 'poussee');
   }
 
   function dessinerEvolution() {
@@ -41,6 +66,8 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
     const points = pointsParExercice(terminees, series);
     for (const id of affiches.keys()) if (!points.has(id)) affiches.delete(id);
     if (points.size === 0) return;
+    const suivis = suivisDuGroupe(points, choix.groupe);
+    const groupes = Object.keys(GROUPES).filter((g) => g !== 'abdos' || suivisDuGroupe(points, g).length);
     const lignes = [...affiches].map(([id, couleur]) => ({ id, couleur, points: points.get(id) }));
     const ouvert = zone.querySelector('#choix-exercices')?.open;
     const nomLong = (id) => {
@@ -50,6 +77,10 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
 
     zone.innerHTML = `
       <h2>Évolution des charges <span class="doux">(kg)</span></h2>
+      <div class="segments" role="group" aria-label="Groupe de travail">
+        ${groupes.map((g) => `
+          <button type="button" data-groupe="${g}" aria-pressed="${g === choix.groupe}">${GROUPES[g]}</button>`).join('')}
+      </div>
       <ul class="legende">
         ${lignes.map((l) => {
           const ecart = Math.round((l.points.at(-1).charge - l.points[0].charge) * 100) / 100;
@@ -58,14 +89,16 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
             <span class="doux">${ecart > 0 ? '+' : ''}${ecart ? formaterCharge(ecart) : 'stable'}</span></li>`;
         }).join('')}
       </ul>
-      <div id="graphique">${lignes.length ? '' : '<p class="doux">Choisis au moins un exercice.</p>'}</div>
-      <details id="choix-exercices" ${ouvert ? 'open' : ''}>
+      <div id="graphique">${lignes.length ? '' : `<p class="doux">${suivis.length
+        ? 'Choisis au moins un exercice.'
+        : `Aucun exercice ${GROUPES[choix.groupe]} avec charge pour le moment.`}</p>`}</div>
+      ${suivis.length ? `      <details id="choix-exercices" ${ouvert ? 'open' : ''}>
         <summary>Choisir les exercices</summary>
         <p class="doux">${COULEURS.length} au maximum.</p>
-        ${[...points.keys()].map((id) => `
+        ${suivis.map((id) => `
           <label class="case"><input type="checkbox" value="${id}" ${affiches.has(id) ? 'checked' : ''}
             ${!affiches.has(id) && affiches.size === COULEURS.length ? 'disabled' : ''}> <span>${nomLong(id)}</span></label>`).join('')}
-      </details>
+      </details>` : ''}
       ${lignes.length ? `
         <details>
           <summary>Voir les valeurs</summary>
@@ -78,11 +111,20 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
         </details>` : ''}
     `;
     if (lignes.length) dessinerGraphique(zone.querySelector('#graphique'), lignes);
-    zone.querySelector('#choix-exercices').addEventListener('change', (evenement) => {
+    for (const bouton of zone.querySelectorAll('[data-groupe]')) {
+      bouton.addEventListener('click', () => {
+        choisirGroupe(bouton.dataset.groupe);
+        garderChoix();
+        dessinerEvolution();
+        contenu.querySelector(`[data-groupe="${choix.groupe}"]`).focus({ preventScroll: true });
+      });
+    }
+    zone.querySelector('#choix-exercices')?.addEventListener('change', (evenement) => {
       const { value: id, checked } = evenement.target;
       if (checked) afficherExercice(id);
       else affiches.delete(id);
-      ecrireReglage('graphique', [...affiches.keys()]).catch(() => {});
+      choix.exercices[choix.groupe] = [...affiches.keys()];
+      garderChoix();
       dessinerEvolution();
       contenu.querySelector(`#choix-exercices input[value="${id}"]`).focus({ preventScroll: true });
     });

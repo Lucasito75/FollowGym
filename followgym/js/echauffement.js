@@ -1,7 +1,7 @@
 // Échauffement de 8 minutes, adapté au type de séance et au lieu.
 // Uniquement les mouvements à faire : pas de séries, de répétitions ni de repos.
 
-import { EXERCICES, avecCharge } from './exercices.js';
+import { EXERCICES, avecCharge, groupeDe } from './exercices.js';
 
 export const MINUTES_ECHAUFFEMENT = 8;
 
@@ -18,11 +18,19 @@ const MOUVEMENTS = {
   jambes: ['Balancements de jambes, avant et côté', 'Flexions de chevilles, genou vers l\'avant', 'Squats lents sans charge', 'Pont fessier au sol']
 };
 
-// cle : par exemple « poussee_a ». premierId : premier exercice de la séance.
-export function echauffement(cle, lieu, premierId) {
-  const type = cle.replace(/_[ab]$/, '');
+// Séance libre : l'échauffement suit le groupe le plus présent.
+function typeLibre(ids) {
+  const groupes = ids.map((id) => groupeDe(EXERCICES.get(id)));
+  const nombre = (groupe) => groupes.filter((g) => g === groupe).length;
+  const [principal] = [...groupes].sort((a, b) => nombre(b) - nombre(a));
+  return principal === 'abdos' ? 'haut' : principal;
+}
+
+// cle : par exemple « poussee_a », ou « libre ». ids : exercices de la séance, dans l'ordre.
+export function echauffement(cle, lieu, ids) {
+  const type = cle === 'libre' ? typeLibre(ids) : cle.replace(/_[ab]$/, '');
   const zone = ['bas', 'jambes'].includes(type) ? 'bas' : 'haut';
-  const premier = EXERCICES.get(premierId);
+  const premier = EXERCICES.get(ids[0]);
   return [
     CARDIO[zone][lieu],
     ...MOUVEMENTS[type],

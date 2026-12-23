@@ -9,6 +9,7 @@ import { afficherHistorique } from './ecrans/historique.js';
 import { afficherReglages } from './ecrans/reglages.js';
 import { afficherRM } from './ecrans/rm.js';
 import { afficherCalendrier } from './ecrans/calendrier.js';
+import { afficherLibre } from './ecrans/libre.js';
 import { afficherSeance } from './ecrans/seance.js';
 
 // À chaque nom correspond la fonction qui dessine l'écran.
@@ -19,6 +20,7 @@ const ECRANS = {
   reglages: afficherReglages,
   rm: afficherRM,
   seance: afficherSeance,
+  libre: afficherLibre,
   calendrier: afficherCalendrier
 };
 
@@ -44,7 +46,7 @@ async function afficherEcran({ lireTitre = false } = {}) {
     const formulaire = !profil || nom.startsWith('profil');
     barreOnglets.hidden = formulaire || nom === 'seance';
     for (const lien of document.querySelectorAll('[data-onglet]')) {
-      const actif = ['rm', 'calendrier'].includes(nom) ? 'programme' : nom; // écrans ouverts depuis Programme
+      const actif = { rm: 'programme', calendrier: 'programme', libre: 'aujourdhui' }[nom] ?? nom; // écran d'origine
       if (lien.dataset.onglet === actif) lien.setAttribute('aria-current', 'page');
       else lien.removeAttribute('aria-current');
     }
