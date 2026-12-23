@@ -7,6 +7,8 @@ import { avancerProgramme, progressionCorrecte, remplacerDansProgramme, seancePo
 import { decider, objectifDuJour } from './progression.js';
 import { dateLocale } from './interface.js';
 
+export const SEANCE_LIBRE = 'libre';
+
 // Ajoute à une prescription la charge et les répétitions à viser aujourd'hui.
 function preparer(prescription, progression, crans, repos, maintenant) {
   const ligne = progression.find((l) => l.exerciceId === prescription.exerciceId);
@@ -20,6 +22,18 @@ export function seanceEnCours(seances) {
 
 // Commence une séance, ou reprend celle déjà en cours.
 export async function commencerSeance({ cle, lieu, profil, programme }) {
+  const modele = programme.seances.find((s) => s.cle === cle);
+  const exercices = lieu === profil.lieu ? modele.exercices : seancePourLieu(cle, profil, lieu);
+  return ouvrirSeance({ cle, nom: modele.nom, lieu, exercices });
+}
+
+// Séance composée par l'utilisateur. Le programme n'est pas modifié.
+export function commencerSeanceLibre({ nom, lieu, ids, profil }) {
+  const exercices = ids.map((id) => prescrire(EXERCICES.get(id), profil.objectif, profil.niveau));
+  return ouvrirSeance({ cle: SEANCE_LIBRE, nom, lieu, exercices });
+}
+
+async function ouvrirSeance({ cle, nom, lieu, exercices }) {
   const { seances, progression } = await toutLire();
   const ouverte = seanceEnCours(seances);
   if (ouverte) return ouverte;
@@ -27,19 +41,17 @@ export async function commencerSeance({ cle, lieu, profil, programme }) {
   const crans = (await lireReglage('crans')) || {};
   const repos = await lireReglage('repos');
   const maintenant = new Date();
-  const modele = programme.seances.find((s) => s.cle === cle);
-  const exercices = lieu === profil.lieu ? modele.exercices : seancePourLieu(cle, profil, lieu);
   const seance = {
     id: maintenant.toISOString(),
     cle,
-    nom: modele.nom,
+    nom,
     lieu,
     date: dateLocale(maintenant),
     debut: maintenant.toISOString(),
     fin: null,
     statut: 'en_cours',
     echauffementFait: false,
-    position: 0,      // exercice affiché
+    position: 0,      // bloc ouvert
     finRepos: null,   // heure de fin du repos, en millisecondes
     exercices: exercices.map((e) => preparer(e, progression, crans, repos, maintenant)),
     decisions: []
@@ -160,11 +172,15 @@ export async function terminerSeance({ seance, profil, programme }) {
       lignes: progression.filter((l) => nouvelles.some((n) => n.exerciceId === l.exerciceId))
     }
   };
-  const suivant = appliquerVariantes(avancerProgramme(programme, seance.cle), seance, decisions, profil);
+  // Une séance libre ne fait ni avancer ni changer le programme.
+  const suivant = seance.cle === SEANCE_LIBRE ? programme : {
+    ...appliquerVariantes(avancerProgramme(programme, seance.cle), seance, decisions, profil),
+    derniereSeance: seance.id
+  };
   await ecrirePlusieurs([
     ...nouvelles.map((ligne) => ({ table: 'progression', ligne })),
     { table: 'seances', ligne: terminee },
-    { table: 'programme', ligne: { ...suivant, derniereSeance: seance.id } }
+    { table: 'programme', ligne: suivant }
   ]);
   return terminee;
 }

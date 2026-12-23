@@ -32,7 +32,7 @@ body {
 main {
   max-width: 40rem;
   margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 1rem) 1rem
+  padding: 0.25rem 1rem
            calc(env(safe-area-inset-bottom) + 6.5rem);
 }
 
@@ -75,7 +75,16 @@ p { margin: 0 0 0.75rem; }
   background: var(--fond);
   border-bottom: 1px solid var(--ligne);
 }
-.bandeau:not([hidden]) + main { padding-top: 1rem; }
+
+/* Logo en transparence, en haut à gauche de toutes les pages. */
+.entete {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 0.6rem) 1rem 0;
+  line-height: 0;
+}
+.entete img { width: auto; height: 4rem; opacity: 0.4; }
+.bandeau:not([hidden]) + .entete { padding-top: 0.6rem; }
 
 /* Boutons. « .bouton » donne la même apparence à un lien ou à un choix de fichier. */
 button, .bouton {
@@ -246,6 +255,48 @@ summary { color: var(--texte); }
 .reglage-repos .compteur { align-items: center; }
 .reglage-repos output { min-width: 5rem; text-align: center; font-weight: 600; }
 .choix input[type="time"] { flex: none; width: auto; height: auto; min-width: 6.5rem; min-height: 44px; padding: 0.3rem 0.6rem; border: 1px solid var(--bordure); border-radius: 0.75rem; background: var(--fond); color: var(--texte); font: inherit; }
+
+/* Images des exercices : la vignette ne montre que la moitié droite, l'arrivée. */
+.vignette { flex: none; width: 3.5rem; height: 3.5rem; border-radius: 0.6rem; background: #ffffff; object-fit: cover; object-position: right; }
+.nom { flex: 1 1 8rem; min-width: 0; text-align: left; }
+.ligne > .vignette { flex: none; }
+.ligne > .nom { flex: 1 1 7rem; }
+.choix-exercice { justify-content: flex-start; gap: 0.75rem; text-align: left; }
+
+/* Blocs de la séance en cours. */
+.blocs { display: grid; gap: 0.75rem; margin: 0 0 1.25rem; padding: 0; list-style: none; }
+.bloc { min-width: 0; border: 1px solid var(--ligne); border-radius: 1rem; }
+.bloc.ouvert { border: 2px solid var(--rouge); }
+.tete-bloc { width: 100%; gap: 0.75rem; padding: 0.6rem 0.9rem 0.6rem 0.6rem; border-radius: 1rem; background: none; color: var(--texte); font-weight: 400; scroll-margin-top: 0.75rem; }
+.etat { flex: none; min-width: 2rem; color: var(--texte-doux); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.fini .etat { color: var(--rouge); font-size: 1.3rem; }
+.fini:not(.ouvert) { background: var(--gris); }
+.detail-bloc { padding: 0 0.9rem 0.5rem; }
+figure { margin: 0 0 1rem; }
+figure img { display: block; width: 100%; height: auto; }
+figcaption { font-size: 0.9em; text-align: center; }
+.variante { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 1rem 0; padding: 0.75rem; border: 1px solid var(--ligne); border-radius: 0.75rem; }
+.variante .nom { flex-basis: 5rem; }
+.variante .gauche { flex: 1 0 100%; justify-content: flex-start; }
+
+/* Choix parmi quelques valeurs côte à côte. */
+.segments { display: flex; gap: 0.25rem; margin-bottom: 1rem; padding: 0.25rem; border-radius: 0.9rem; background: var(--gris); }
+.segments button { flex: 1 1 0; min-width: 0; padding: 0.4rem 0.3rem; background: none; color: var(--texte); }
+.segments button[aria-pressed="true"] { background: var(--rouge); color: #ffffff; }
+
+#ecouter { margin-bottom: 0.75rem; }
+
+/* Séance libre. */
+.liens { display: flex; gap: 1.25rem; }
+.liens .lien, .choisis .lien { width: auto; padding: 0.25rem 0; }
+.choisis { margin: 0 0 1.5rem; padding-left: 1.4rem; }
+.choisis li > span { display: inline-block; width: calc(100% - 5rem); vertical-align: middle; }
+.exercice-libre { margin: 0; padding: 0.5rem 0; border-bottom: 1px solid var(--ligne); cursor: pointer; }
+.exercice-libre input { flex: none; margin: 0; }
+.barre-libre { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 50px); margin-top: 1rem; padding: 0.75rem 0; background: var(--fond); }
+.barre-libre .actions { margin: 0; }
+.barre-libre .actions > * { flex-basis: 6rem; }
+.barre-libre .erreur { margin: 0 0 0.5rem; }
 
 /* Graphique. */
 .legende { margin: 0 0 0.75rem; padding: 0; list-style: none; }

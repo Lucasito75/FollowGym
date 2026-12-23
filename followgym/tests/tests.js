@@ -6,10 +6,11 @@ import { creerCalendrier, heureCorrecte } from '../js/calendrier.js';
 import { echauffement } from '../js/echauffement.js';
 import { graduations, pointsParExercice } from '../js/graphique.js';
 import { arrondirCharge, changerRepos, chargeDepart, dureeEstimee, reposEffectif, estimerRM, prescrire } from '../js/calculs.js';
-import { EXERCICES, avecCharge } from '../js/exercices.js';
+import { EXERCICES, GROUPES, avecCharge, groupeDe } from '../js/exercices.js';
 import { avancerProgramme, creerProgramme, prochainesSeances, remplacerDansProgramme, seancesRatees } from '../js/programme.js';
 import { chargeSuivante, decider, objectifDuJour, variante } from '../js/progression.js';
 import { calculerDecisions, lignesModifiables } from '../js/seance.js';
+import { seanceLibreCorrecte } from '../js/libre.js';
 import { alternatives } from '../js/ecrans/remplacer.js';
 import { lireSerie } from '../js/ecrans/seance.js';
 import { lireEssai } from '../js/ecrans/rm.js';
@@ -379,10 +380,10 @@ test('Les réglages incorrects sont ignorés à l\'import', () => {
 });
 test('Chaque séance a un échauffement adapté, sans aucun chiffre', () => {
   pourChaqueSeance((s, profil) => {
-    const mouvements = echauffement(s.cle, profil.lieu, s.exercices[0].exerciceId);
+    const mouvements = echauffement(s.cle, profil.lieu, s.exercices.map((e) => e.exerciceId));
     return mouvements.length === 6 && mouvements.every((m) => m && !/\d|undefined/.test(m));
   });
-  egal(echauffement('jambes_a', 'salle', 'presse_cuisses').at(-1), 'Presse à cuisses, avec une charge très légère');
+  egal(echauffement('jambes_a', 'salle', ['presse_cuisses']).at(-1), 'Presse à cuisses, avec une charge très légère');
 });
 test('Le calendrier répète chaque séance à la bonne heure', () => {
   const profil = validerProfil({ ...SAISIE, typeProgramme: 'ppl', jours: [1, 3, 5] }).profil;
@@ -415,6 +416,36 @@ test('Les graduations encadrent toujours les valeurs', () => {
   for (const [min, max] of [[50, 50], [0.5, 2], [47.5, 102.5], [5, 300], [20, 1000]]) {
     const g = graduations(min, max);
     if (g[0] > min || g.at(-1) < max || g.length < 2 || g.length > 7) throw new Error(`${min}-${max} : ${g}`);
+  }
+});
+
+// ---------- Séances libres et groupes ----------
+
+const LIBRE = { id: 'l1', nom: 'Bras', lieu: 'salle', exercices: ['curl_poulie', 'extension_poulie'] };
+test('Une séance libre correcte est gardée à l\'import, une incorrecte est ignorée', () => {
+  egal(seanceLibreCorrecte(LIBRE), true);
+  const fausses = [null, { ...LIBRE, nom: ' ' }, { ...LIBRE, exercices: [] }, { ...LIBRE, exercices: ['inconnu'] },
+    { ...LIBRE, exercices: ['curl_poulie', 'curl_poulie'] }, { ...LIBRE, lieu: 'maison' }];
+  egal(fausses.some(seanceLibreCorrecte), false);
+  const reglages = [{ cle: 'seancesLibres', valeur: [LIBRE, ...fausses] }];
+  const lus = verifierSauvegarde(creerSauvegarde({ ...DONNEES, reglages }, DATE)).reglages;
+  egal(lus.find((r) => r.cle === 'seancesLibres').valeur, [LIBRE]);
+});
+test('Une séance libre a un échauffement adapté à ses exercices', () => {
+  for (const ids of [['squat_barre', 'curl_poulie', 'curl_jambes'], ['pompes'], ['crunch'], ['curl_poulie']]) {
+    const mouvements = echauffement('libre', 'salle', ids);
+    if (mouvements.length !== 6 || mouvements.some((m) => !m || m.includes('undefined'))) throw new Error(ids.join());
+  }
+  egal(echauffement('libre', 'salle', ['squat_barre', 'curl_poulie', 'curl_jambes'])[0], 'Marche rapide sur tapis, légèrement en pente');
+});
+test('Chaque exercice a un groupe, le même que dans le programme PPL', () => {
+  egal([...EXERCICES.values()].every((e) => Object.hasOwn(GROUPES, groupeDe(e))), true);
+  for (const { profil, programme } of PROGRAMMES) {
+    if (profil.typeProgramme !== 'ppl') continue;
+    for (const { cle, exercices } of programme.seances) {
+      const faux = exercices.find((e) => ![cle.slice(0, -2), 'abdos'].includes(groupeDe(exo(e.exerciceId))));
+      if (faux) throw new Error(`${faux.exerciceId} dans ${cle}`);
+    }
   }
 });
 

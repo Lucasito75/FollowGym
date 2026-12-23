@@ -1,17 +1,18 @@
-// Écran « Séance en cours » : un exercice à la fois, puis le résumé.
+// Écran « Séance en cours » : un bloc par exercice, à faire dans l'ordre voulu, puis le résumé.
 
 import { ecrireReglage, lireReglage, lireSeries, toutLire } from '../db.js';
-import { EXERCICES, MATERIELS, avecCharge } from '../exercices.js';
+import { EXERCICES, MATERIELS, MUSCLES, avecCharge, imageDe } from '../exercices.js';
 import { PAS_REPOS, changerRepos } from '../calculs.js';
 import { MINUTES_ECHAUFFEMENT, echauffement } from '../echauffement.js';
 import { lireNombre } from '../profil.js';
 import { chargeSuivante, cranDe } from '../progression.js';
 import {
-  abandonnerSeance, changerReposExercice, enregistrerEtat, enregistrerSerie, remplacerExercice, seanceEnCours, terminerSeance
+  SEANCE_LIBRE, abandonnerSeance, changerReposExercice, enregistrerEtat, enregistrerSerie, remplacerExercice, seanceEnCours, terminerSeance
 } from '../seance.js';
-import { choisirAlternative } from './remplacer.js';
+import { jouerFinRepos, preparerSon } from '../son.js';
+import { alternatives, choisirAlternative } from './remplacer.js';
 import {
-  confirmer, dessinerDecisions, echapper, formaterCharge, formaterChrono, formaterRepos
+  confirmer, dessinerDecisions, dessinerExercices, echapper, formaterCharge, formaterChrono, formaterRepos, vignette
 } from '../interface.js';
 
 const CRANS = [0.5, 1, 1.25, 2, 2.5, 5, 7, 10];
@@ -43,6 +44,7 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
   let series = await lireSeries(seance.id);
   const crans = (await lireReglage('crans')) || {};
   let modifiee = null; // numéro de la série en cours de correction
+  let ouvert = true;   // le bloc de seance.position est déplié
   let occupe = false;  // évite un double appui pendant un enregistrement
 
   const seriesDe = (id) => series.filter((s) => s.exerciceId === id).sort((a, b) => a.numero - b.numero);
@@ -65,7 +67,7 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
   }
 
   function dessinerEchauffement() {
-    const mouvements = echauffement(seance.cle, seance.lieu, seance.exercices[0].exerciceId);
+    const mouvements = echauffement(seance.cle, seance.lieu, seance.exercices.map((e) => e.exerciceId));
     contenu.innerHTML = `
       <p class="date">${echapper(seance.nom)}</p>
       <h1 tabindex="-1">Échauffement</h1>
@@ -73,6 +75,9 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
       <ul class="exercices">${mouvements.map((m) => `<li>${m}</li>`).join('')}</ul>
       <p id="erreur-generale" class="erreur" role="alert"></p>
       <div class="actions"><button type="button" data-action="echauffe">Je suis prêt</button></div>
+      <h2>Ensuite, au programme</h2>
+      ${dessinerExercices(seance.exercices, new Map(seance.exercices
+        .filter((e) => e.chargePrevue !== null).map((e) => [e.exerciceId, e.chargePrevue])))}
       <button type="button" class="lien" data-action="pause">Quitter et reprendre plus tard</button>
       <button type="button" class="lien" data-action="abandonner">Abandonner la séance</button>
     `;
@@ -84,57 +89,21 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
       dessinerEchauffement();
       return;
     }
-    const prescription = seance.exercices[seance.position];
-    const exercice = EXERCICES.get(prescription.exerciceId);
-    const faites = seriesDe(exercice.id);
-    const active = modifiee ?? (faites.length < prescription.series ? faites.length + 1 : null);
-    const dernier = seance.position === seance.exercices.length - 1;
-    const toutFini = seance.exercices.every(estFini);
-
-    const finir = dernier || toutFini;
+    const finis = seance.exercices.filter(estFini).length;
+    const toutFini = finis === seance.exercices.length;
     contenu.innerHTML = `
-      <p class="date">${echapper(seance.nom)} · ${seance.position + 1} sur ${seance.exercices.length}</p>
-      <h1 tabindex="-1">${exercice.nom}</h1>
-      <p class="doux">${MATERIELS[exercice.materiel].libelle} · ${prescription.series} × ${prescription.repetitionsMin} à ${prescription.repetitionsMax}</p>
-      ${conseil(prescription, exercice)}
-      <section aria-label="Séries">
-        <ol class="series">
-          ${Array.from({ length: prescription.series }, (_, i) => i + 1).map((numero) => {
-            const faite = faites.find((s) => s.numero === numero);
-            if (numero === active) return dessinerSaisie(prescription, exercice, numero);
-            if (faite) return dessinerFaite(faite, exercice);
-            return `<li class="doux">Série ${numero}</li>`;
-          }).join('')}
-        </ol>
-      </section>
-      <div class="reglage-repos">
-        <span id="libelle-repos">Repos entre les séries</span>
-        <div class="compteur" role="group" aria-labelledby="libelle-repos">
-          <button type="button" class="secondaire" data-action="repos" data-ecart="${-PAS_REPOS}" aria-label="Moins de repos">−</button>
-          <output id="duree-repos">${formaterRepos(prescription.repos)}</output>
-          <button type="button" class="secondaire" data-action="repos" data-ecart="${PAS_REPOS}" aria-label="Plus de repos">+</button>
-        </div>
-      </div>
+      <p class="date">${finis} exercice${finis > 1 ? 's' : ''} terminé${finis > 1 ? 's' : ''} sur ${seance.exercices.length}</p>
+      <h1 tabindex="-1">${echapper(seance.nom)}</h1>
+      <p class="doux">Touche un exercice pour l'ouvrir. Tu peux les faire dans l'ordre que tu veux.</p>
+      <ol class="blocs">
+        ${seance.exercices.map((prescription, i) => dessinerBloc(prescription, i, toutFini)).join('')}
+      </ol>
       <p id="erreur-generale" class="erreur" role="alert"></p>
       <div class="actions">
-        ${seance.position > 0 ? '<button type="button" class="secondaire" data-action="precedent">Précédent</button>' : ''}
-        ${dernier ? '' : `<button type="button" class="${estFini(prescription) && !toutFini ? '' : 'secondaire'}" data-action="suivant">Suivant</button>`}
-        ${finir ? `<button type="button" class="${toutFini ? '' : 'secondaire'}" data-action="terminer">Terminer</button>` : ''}
+        <button type="button" class="${toutFini ? '' : 'secondaire'}" data-action="terminer">Terminer la séance</button>
       </div>
-      <details class="options-seance">
-        <summary>Plus d'options</summary>
-        ${faites.length === 0 ? '<button type="button" class="lien" data-action="remplacer">Remplacer cet exercice</button>' : ''}
-        ${finir ? '' : '<button type="button" class="lien" data-action="terminer">Terminer la séance maintenant</button>'}
-        <button type="button" class="lien" data-action="pause">Quitter et reprendre plus tard</button>
-        <button type="button" class="lien" data-action="abandonner">Abandonner la séance</button>
-        ${avecCharge(exercice) ? `
-          <label class="ligne-reglage">Plus petite augmentation possible
-            <select id="cran">
-              ${[...new Set([...CRANS, cranDe(exercice, crans)])].sort((a, b) => a - b).map((c) => `
-                <option value="${c}" ${c === cranDe(exercice, crans) ? 'selected' : ''}>${formaterCharge(c)}</option>`).join('')}
-            </select>
-          </label>` : ''}
-      </details>
+      <button type="button" class="lien" data-action="pause">Quitter et reprendre plus tard</button>
+      <button type="button" class="lien" data-action="abandonner">Abandonner la séance</button>
       <div id="repos" class="repos" hidden>
         <span id="repos-texte" role="timer"></span>
         <button type="button" data-action="ajuster" data-ecart="${-PAS_REPOS}" aria-label="Enlever 15 secondes">−15</button>
@@ -144,6 +113,93 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
       <p id="annonce" class="invisible" role="status"></p>
     `;
     afficherRepos();
+  }
+
+  // Un bloc replié montre l'essentiel. Le bloc ouvert contient l'image, les séries et la variante.
+  function dessinerBloc(prescription, position, toutFini) {
+    const exercice = EXERCICES.get(prescription.exerciceId);
+    const faites = seriesDe(exercice.id);
+    const fini = estFini(prescription);
+    const deplie = ouvert && position === seance.position;
+    const charge = faites.at(-1)?.chargeRealisee ?? prescription.chargePrevue;
+    return `
+      <li class="bloc ${deplie ? 'ouvert' : ''} ${fini ? 'fini' : ''}">
+        <button type="button" class="tete-bloc" data-action="ouvrir" data-position="${position}" aria-expanded="${deplie}">
+          ${vignette(exercice.id)}
+          <span class="nom"><strong>${exercice.nom}</strong>
+            <span class="detail doux">${prescription.series} × ${prescription.repetitionsMin} à ${prescription.repetitionsMax}${avecCharge(exercice) ? ` · ${charge === null ? 'à trouver' : formaterCharge(charge)}` : ''}</span></span>
+          <span class="etat">${fini ? '<span aria-hidden="true">✓</span><span class="invisible">Terminé</span>' : `${faites.length}/${prescription.series}<span class="invisible"> séries faites</span>`}</span>
+        </button>
+        ${deplie ? dessinerDetail(prescription, exercice, faites, fini && !toutFini) : ''}
+      </li>`;
+  }
+
+  function dessinerDetail(prescription, exercice, faites, passerAuSuivant) {
+    const active = modifiee ?? (faites.length < prescription.series ? faites.length + 1 : null);
+    const suivant = passerAuSuivant && EXERCICES.get(seance.exercices[positionSuivante()].exerciceId);
+    return `
+      <div class="detail-bloc">
+        <figure>
+          <img src="${imageDe(exercice.id)}" width="960" height="480" alt="${exercice.nom} : position de départ à gauche, position d'arrivée à droite">
+          <figcaption class="doux">${MATERIELS[exercice.materiel].libelle} · en noir : ${MUSCLES[exercice.muscle].toLowerCase()}</figcaption>
+        </figure>
+        ${conseil(prescription, exercice)}
+        <section aria-label="Séries">
+          <ol class="series">
+            ${Array.from({ length: prescription.series }, (_, i) => i + 1).map((numero) => {
+              const faite = faites.find((s) => s.numero === numero);
+              if (numero === active) return dessinerSaisie(prescription, exercice, numero);
+              if (faite) return dessinerFaite(faite, exercice);
+              return `<li class="doux">Série ${numero}</li>`;
+            }).join('')}
+          </ol>
+        </section>
+        ${suivant ? `<button type="button" class="large" data-action="suivant">Suivant : ${suivant.nom}</button>` : ''}
+        ${dessinerVariante(prescription, faites)}
+        <div class="reglage-repos">
+          <span id="libelle-repos">Repos entre les séries</span>
+          <div class="compteur" role="group" aria-labelledby="libelle-repos">
+            <button type="button" class="secondaire" data-action="repos" data-ecart="${-PAS_REPOS}" aria-label="Moins de repos">−</button>
+            <output id="duree-repos">${formaterRepos(prescription.repos)}</output>
+            <button type="button" class="secondaire" data-action="repos" data-ecart="${PAS_REPOS}" aria-label="Plus de repos">+</button>
+          </div>
+        </div>
+        ${avecCharge(exercice) ? `
+          <label class="ligne-reglage">Plus petite augmentation possible
+            <select id="cran">
+              ${[...new Set([...CRANS, cranDe(exercice, crans)])].sort((a, b) => a - b).map((c) => `
+                <option value="${c}" ${c === cranDe(exercice, crans) ? 'selected' : ''}>${formaterCharge(c)}</option>`).join('')}
+            </select>
+          </label>` : ''}
+      </div>`;
+  }
+
+  const variantesDe = (prescription) =>
+    alternatives(prescription.exerciceId, seance.exercices.map((e) => e.exerciceId), seance.lieu);
+
+  // Une variante remplace l'exercice : on la propose tant qu'aucune série n'est faite.
+  function dessinerVariante(prescription, faites) {
+    if (faites.length) return '';
+    const [proposee, ...autres] = variantesDe(prescription);
+    if (!proposee) return '<p class="doux">Pas d\'autre variante pour ce muscle.</p>';
+    return `
+      <section class="variante" aria-label="Variante">
+        ${vignette(proposee.id)}
+        <span class="nom">Variante<strong class="detail">${proposee.nom}</strong>
+          <span class="detail doux">${MATERIELS[proposee.materiel].libelle}${proposee.aVerifier ? ' · à vérifier dans ta salle' : ''}</span></span>
+        <button type="button" class="secondaire" data-action="variante" data-id="${proposee.id}" aria-label="Faire ${proposee.nom} à la place">Choisir</button>
+        ${autres.length ? '<button type="button" class="lien gauche" data-action="remplacer">Voir les autres variantes</button>' : ''}
+      </section>`;
+  }
+
+  // Prochain exercice à finir après celui qui est ouvert, en revenant au début de la liste.
+  function positionSuivante() {
+    const nombre = seance.exercices.length;
+    for (let ecart = 1; ecart < nombre; ecart += 1) {
+      const position = (seance.position + ecart) % nombre;
+      if (!estFini(seance.exercices[position])) return position;
+    }
+    return seance.position;
   }
 
   function conseil(prescription, exercice) {
@@ -209,7 +265,7 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
       seance.finRepos = null;
       enregistrerEtat(seance).catch(() => {});
       contenu.querySelector('#annonce').textContent = 'Repos terminé. Série suivante.';
-      bip();
+      jouerFinRepos().catch(() => {});
     }
   }
 
@@ -217,24 +273,6 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
     if (!contenu.isConnected) clearInterval(minuteur);
     else afficherRepos();
   }, 500);
-
-  // iOS n'autorise le son qu'après un appui : on le prépare à la validation d'une série.
-  let audio = null;
-  function preparerSon() {
-    try {
-      audio ??= new AudioContext();
-      audio.resume().catch(() => {});
-    } catch { /* Pas de son sur cet appareil : le minuteur reste visible. */ }
-  }
-  function bip() {
-    if (audio?.state !== 'running') return;
-    const son = audio.createOscillator();
-    const volume = audio.createGain();
-    volume.gain.value = 0.2;
-    son.connect(volume).connect(audio.destination);
-    son.start();
-    son.stop(audio.currentTime + 0.4);
-  }
 
   // ---------- Actions ----------
 
@@ -284,9 +322,15 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
     await enregistrerEtat(suivante);
     seance = suivante;
     modifiee = null;
+    ouvert = true;
     dessiner();
-    window.scrollTo(0, 0);
-    contenu.querySelector('h1').focus({ preventScroll: true });
+    montrerBloc();
+  }
+
+  function montrerBloc() {
+    const tete = contenu.querySelectorAll('.tete-bloc')[seance.position];
+    tete.focus({ preventScroll: true });
+    tete.scrollIntoView({ block: 'start' });
   }
 
   const ACTIONS = {
@@ -311,8 +355,27 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
       seance = suivante;
       afficherRepos();
     },
-    precedent: () => allerExercice(seance.position - 1),
-    suivant: () => allerExercice(seance.position + 1),
+    // Toucher le bloc ouvert le replie, pour voir toute la séance d'un coup d'œil.
+    ouvrir: async (bouton) => {
+      const position = Number(bouton.dataset.position);
+      if (!ouvert || position !== seance.position) {
+        await allerExercice(position);
+        return;
+      }
+      ouvert = false;
+      modifiee = null;
+      dessiner();
+      contenu.querySelectorAll('.tete-bloc')[position].focus({ preventScroll: true });
+    },
+    suivant: () => allerExercice(positionSuivante()),
+    // Variante proposée : pour cette séance seulement.
+    variante: async (bouton) => {
+      seance = await remplacerExercice({
+        seance, position: seance.position, nouveauId: bouton.dataset.id, durable: false, profil, programme
+      });
+      dessiner();
+      montrerBloc();
+    },
     pause: () => allerVers('aujourdhui'),
     modifier: (bouton) => {
       modifiee = Number(bouton.dataset.numero);
@@ -327,16 +390,21 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
     },
     remplacer: async () => {
       const position = seance.position;
+      const proposerDurable = seance.lieu === profil.lieu && seance.cle !== SEANCE_LIBRE;
       const choix = await choisirAlternative({
         exerciceId: seance.exercices[position].exerciceId,
         dejaPresents: seance.exercices.map((e) => e.exerciceId),
         lieu: seance.lieu,
-        proposerDurable: seance.lieu === profil.lieu
+        proposerDurable
       });
       if (!choix) return;
-      seance = await remplacerExercice({ seance, position, ...choix, profil, programme });
-      if (choix.durable) allerVers('seance'); // recharge le programme modifié
-      else dessiner();
+      const durable = proposerDurable && choix.durable;
+      seance = await remplacerExercice({ seance, position, nouveauId: choix.nouveauId, durable, profil, programme });
+      if (durable) allerVers('seance'); // recharge le programme modifié
+      else {
+        dessiner();
+        montrerBloc();
+      }
     },
     abandonner: async () => {
       const accord = await confirmer({

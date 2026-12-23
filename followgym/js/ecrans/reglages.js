@@ -3,6 +3,7 @@
 import { ecrireReglage, lireReglage, toutEffacer, toutLire, toutRemplacer } from '../db.js';
 import { libelle, libelleJours } from '../profil.js';
 import { creerCsv, creerSauvegarde, enregistrerFichier, verifierSauvegarde } from '../sauvegarde.js';
+import { essayerSon } from '../son.js';
 import { confirmer, dateLocale, echapper, formaterDate, formaterRepos } from '../interface.js';
 
 const CHOIX_REPOS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
@@ -65,6 +66,8 @@ export async function afficherReglages(contenu, { profil, recharger }) {
         </select>
       </label>
       <p class="doux">Ce choix s'applique à tous les exercices. Tu peux ensuite l'ajuster exercice par exercice pendant la séance.</p>
+      <button type="button" class="secondaire" id="ecouter">Écouter le son de fin de repos</button>
+      <p class="doux">Sur iPhone, garde l'app ouverte à l'écran et le mode silencieux désactivé pour l'entendre.</p>
       <p id="message-repos" role="status"></p>
     </section>
     <section class="carte">
@@ -117,6 +120,13 @@ export async function afficherReglages(contenu, { profil, recharger }) {
       }
     });
   }
+
+  contenu.querySelector('#ecouter').addEventListener('click', async () => {
+    const zone = contenu.querySelector('#message-repos');
+    const resultat = await essayerSon().catch(() => 'rien');
+    zone.className = resultat === 'voix' ? 'succes' : 'erreur';
+    zone.textContent = resultat === 'voix' ? '' : 'Le son n\'a pas pu être lu sur cet appareil.';
+  });
 
   contenu.querySelector('#repos-defaut').addEventListener('change', async (evenement) => {
     const zone = contenu.querySelector('#message-repos');

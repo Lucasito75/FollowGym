@@ -1,11 +1,14 @@
 // Fenêtre « Remplacer un exercice » : alternatives pour le même muscle.
 
 import { EXERCICES, MATERIELS, MUSCLES, avecCharge } from '../exercices.js';
+import { vignette } from '../interface.js';
 
 // Alternatives, d'abord celles du lieu choisi, puis les machines à vérifier dans la salle.
+// À égalité, celles du même type (plusieurs muscles à la fois, ou un seul) passent devant.
 export function alternatives(exerciceId, dejaPresents, lieu) {
-  const { muscle } = EXERCICES.get(exerciceId);
-  const rang = (e) => (avecCharge(e) === (lieu === 'salle') ? 0 : 2) + (e.aVerifier ? 1 : 0);
+  const { muscle, principal } = EXERCICES.get(exerciceId);
+  const rang = (e) => (avecCharge(e) === (lieu === 'salle') ? 0 : 2) + (e.aVerifier ? 1 : 0)
+    + (e.principal === principal ? 0 : 0.5);
   return [...EXERCICES.values()]
     .filter((e) => e.muscle === muscle && !dejaPresents.includes(e.id))
     .filter((e) => lieu === 'salle' || !avecCharge(e))
@@ -29,7 +32,8 @@ export function choisirAlternative({ exerciceId, dejaPresents, lieu, proposerDur
         <label class="case"><input type="checkbox" id="durable"> Garder aussi dans mon programme</label>` : ''}
       <div class="pile">
         ${choix.map((e) => `
-          <button type="button" class="secondaire" data-id="${e.id}">
+          <button type="button" class="secondaire choix-exercice" data-id="${e.id}">
+            ${vignette(e.id)}
             <span>${e.nom} · ${MATERIELS[e.materiel].libelle}${e.aVerifier ? '<br><small>À vérifier dans ta salle</small>' : ''}</span>
           </button>`).join('')}
         <button type="button" data-id="">Annuler</button>

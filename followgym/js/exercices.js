@@ -18,6 +18,31 @@ export const MUSCLES = {
   abdos: 'Abdominaux'
 };
 
+// Groupes de travail, comme dans le programme PPL.
+export const GROUPES = {
+  poussee: 'Push',
+  tirage: 'Pull',
+  jambes: 'Legs',
+  abdos: 'Abdos'
+};
+
+const GROUPE_DU_MUSCLE = {
+  pectoraux: 'poussee', epaules: 'poussee', triceps: 'poussee',
+  dos: 'tirage', biceps: 'tirage',
+  quadriceps: 'jambes', ischios: 'jambes', fessiers: 'jambes', mollets: 'jambes',
+  abdos: 'abdos'
+};
+
+// L'arrière des épaules se travaille avec le dos.
+const ARRIERE_EPAULES = ['oiseau_halteres', 'oiseau_machine', 'face_pull', 'elevations_y'];
+
+export function groupeDe(exercice) {
+  return ARRIERE_EPAULES.includes(exercice.id) ? 'tirage' : GROUPE_DU_MUSCLE[exercice.muscle];
+}
+
+// Chaque image montre le départ à gauche et l'arrivée à droite. Le muscle visé est en noir.
+export const imageDe = (id) => `images/exercices/${id}.webp`;
+
 // cran : plus petite augmentation possible. minimum : charge la plus légère. En kg.
 export const MATERIELS = {
   machine: { libelle: 'Machine', cran: 5, minimum: 5 },

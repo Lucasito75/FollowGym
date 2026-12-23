@@ -15,6 +15,8 @@ $types = @{
   '.js' = 'text/javascript; charset=utf-8'
   '.webmanifest' = 'application/manifest+json; charset=utf-8'
   '.png' = 'image/png'
+  '.webp' = 'image/webp'
+  '.mp3' = 'audio/mpeg'
 }
 
 $serveur = New-Object System.Net.HttpListener

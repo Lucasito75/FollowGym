@@ -7,6 +7,7 @@ import { EXERCICES } from './exercices.js';
 import { validerProfil } from './profil.js';
 import { programmeCorrect, progressionCorrecte } from './programme.js';
 import { seanceCorrecte, serieCorrecte } from './seance.js';
+import { seanceLibreCorrecte } from './libre.js';
 
 const FORMAT = 1;
 export const JOURS_AVANT_RAPPEL = 14;
@@ -83,7 +84,7 @@ export function verifierSauvegarde(texte) {
   return donnees;
 }
 
-// Ne garde que les réglages connus et corrects : crans, repos et calendrier.
+// Ne garde que les réglages connus et corrects : crans, repos, calendrier et séances libres.
 function reglagesCorrects(reglages) {
   const valeur = (cle) => {
     const trouve = reglages.find((r) => r.cle === cle)?.valeur;
@@ -93,7 +94,9 @@ function reglagesCorrects(reglages) {
     .filter(([id, n]) => EXERCICES.has(id) && Number.isFinite(n) && n >= min && n <= max));
   const { defaut, exercices } = valeur('repos');
   const { heures, rappel, exporte } = valeur('calendrier');
+  const libres = reglages.find((r) => r.cle === 'seancesLibres')?.valeur;
   return [
+    { cle: 'seancesLibres', valeur: Array.isArray(libres) ? libres.filter(seanceLibreCorrecte) : [] },
     { cle: 'crans', valeur: nombres(valeur('crans'), 0.1, 50) },
     {
       cle: 'repos',

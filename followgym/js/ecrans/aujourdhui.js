@@ -5,9 +5,10 @@ import { dureeEstimee } from '../calculs.js';
 import { heureDuJour } from '../calendrier.js';
 import { MINUTES_ECHAUFFEMENT } from '../echauffement.js';
 import { dateLocale, dessinerExercices, echapper, formaterDate, formaterJour } from '../interface.js';
+import { lireSeancesLibres } from '../libre.js';
 import { prochainesSeances, seancesRatees } from '../programme.js';
 import { exportARappeler } from '../sauvegarde.js';
-import { commencerSeance, seanceEnCours } from '../seance.js';
+import { commencerSeance, commencerSeanceLibre, seanceEnCours } from '../seance.js';
 
 function dateDuJour() {
   const texte = new Intl.DateTimeFormat('fr-FR', {
@@ -22,6 +23,7 @@ export async function afficherAujourdhui(contenu, { profil, programme, allerVers
   const charges = new Map(progression.map((ligne) => [ligne.exerciceId, ligne.charge]));
   const repos = await lireReglage('repos');
   const calendrier = await lireReglage('calendrier');
+  const libres = await lireSeancesLibres();
   const rappel = exportARappeler(await lireReglage('dernierExport'), profil.creeLe, maintenant);
   const enCours = seanceEnCours(seances);
   const faite = seances.find((s) => s.statut === 'terminee' && s.date === dateLocale(maintenant));
@@ -53,6 +55,7 @@ export async function afficherAujourdhui(contenu, { profil, programme, allerVers
         <h2>${duJour ? 'Au programme' : `À venir : ${echapper(seance.nom)}`}</h2>
         ${dessinerExercices(seance.exercices, charges)}
       </section>
+      <a class="bouton secondaire large" href="#libre">Créer ma séance</a>
       <details>
         <summary>Autres séances</summary>
         <div class="pile">
@@ -62,6 +65,8 @@ export async function afficherAujourdhui(contenu, { profil, programme, allerVers
             </button>` : ''}
           ${programme.seances.filter((s) => !duJour || s.cle !== seance.cle).map((s) => `
             <button type="button" class="secondaire" data-commencer="${s.cle}">${echapper(s.nom)}</button>`).join('')}
+          ${libres.map((s, i) => `
+            <button type="button" class="secondaire" data-libre="${i}">${echapper(s.nom)}</button>`).join('')}
         </div>
       </details>`}
     <p id="erreur-generale" class="erreur" role="alert"></p>
@@ -72,16 +77,21 @@ export async function afficherAujourdhui(contenu, { profil, programme, allerVers
       </div>` : ''}
   `;
 
-  for (const bouton of contenu.querySelectorAll('[data-commencer]')) {
+  for (const bouton of contenu.querySelectorAll('[data-commencer], [data-libre]')) {
     bouton.addEventListener('click', async () => {
       const autreLieu = profil.lieu === 'salle' ? 'maison' : 'salle';
       try {
-        await commencerSeance({
-          cle: bouton.dataset.commencer,
-          lieu: 'ailleurs' in bouton.dataset ? autreLieu : profil.lieu,
-          profil,
-          programme
-        });
+        if (bouton.dataset.libre) {
+          const { nom, lieu, exercices: ids } = libres[bouton.dataset.libre];
+          await commencerSeanceLibre({ nom, lieu, ids, profil });
+        } else {
+          await commencerSeance({
+            cle: bouton.dataset.commencer,
+            lieu: 'ailleurs' in bouton.dataset ? autreLieu : profil.lieu,
+            profil,
+            programme
+          });
+        }
         allerVers('seance');
       } catch (erreur) {
         console.error(erreur);
