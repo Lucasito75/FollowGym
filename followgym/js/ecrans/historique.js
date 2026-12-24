@@ -1,16 +1,19 @@
 // Onglet « Historique » : séances terminées, détail, correction et suppression.
 
+import { teinteDe, totaux } from '../agenda.js';
 import { ecrireReglage, lireReglage, toutLire } from '../db.js';
 import { EXERCICES, GROUPES, MATERIELS, avecCharge, groupeDe } from '../exercices.js';
 import { COULEURS, dessinerGraphique, pointsParExercice, trait } from '../graphique.js';
 import { calculerBilan } from '../bilan.js';
 import { corrigerSeance, supprimerSeance } from '../seance.js';
 import {
-  confirmer, dessinerBilan, dessinerDecisions, echapper, formaterCharge, formaterDate, formaterJour
+  confirmer, dateLocale, dessinerBilan, dessinerDecisions, echapper, formaterCharge, formaterDate, formaterDuree, formaterJour
 } from '../interface.js';
 import { lireSerie } from './seance.js';
 
-export async function afficherHistorique(contenu, { profil, programme, allerVers }) {
+const FORMAT_MOIS = new Intl.DateTimeFormat('fr-FR', { month: 'short' });
+
+export async function afficherHistorique(contenu, { profil, programme, allerVers, ouvrir }) {
   const { seances, series } = await toutLire();
   const terminees = seances
     .filter((s) => s.statut === 'terminee')
@@ -131,6 +134,19 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
     });
   }
 
+  // Totaux du mois en cours.
+  function dessinerMois() {
+    const mois = dateLocale(new Date()).slice(0, 7);
+    const { seances: nombre, kilos, minutes } = totaux(terminees.filter((s) => s.date.startsWith(mois)), series, profil);
+    return `
+      <h2>Ce mois-ci</h2>
+      <dl class="bilan">
+        <div class="fort"><dt>séance${nombre > 1 ? 's' : ''}</dt><dd>${nombre}</dd></div>
+        <div><dt>soulevés</dt><dd>${formaterCharge(kilos)}</dd></div>
+        <div><dt>en séance</dt><dd>${formaterDuree(minutes)}</dd></div>
+      </dl>`;
+  }
+
   function dessinerListe(message = '') {
     contenu.innerHTML = `
       <h1 tabindex="-1">Historique</h1>
@@ -140,14 +156,17 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
           <h2>Aucune séance terminée</h2>
           <p class="doux">Chaque séance terminée apparaîtra ici avec sa date et ses charges.</p>
         </section>` : `
-        <section id="evolution" class="carte"></section>
+        ${dessinerMois()}
+        <section id="evolution" class="panneau"></section>
         <h2>Séances</h2>
         <ul class="liste-seances">
           ${terminees.map((s, i) => {
             const nombre = seriesDe(s).length;
+            const jour = new Date(s.debut);
             return `
               <li><button type="button" class="ligne-seance" data-ouvrir="${i}">
-                <span><strong>${nomComplet(s)}</strong>
+                <span class="pastille ${teinteDe(s.cle)}" aria-hidden="true"><strong>${jour.getDate()}</strong>${FORMAT_MOIS.format(jour)}</span>
+                <span class="nom"><strong>${nomComplet(s)}</strong>
                 <span class="detail doux">${formaterDate(s.debut)} · ${nombre} série${nombre > 1 ? 's' : ''}</span></span>
                 <span aria-hidden="true" class="doux">›</span>
               </button></li>`;
@@ -275,7 +294,9 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
     contenu.querySelector('#erreur-generale').textContent = texte;
   }
 
-  dessinerListe();
+  const demandee = terminees.find((s) => s.id === ouvrir); // depuis le calendrier
+  if (demandee) dessinerDetail(demandee);
+  else dessinerListe();
 }
 
 function nomComplet(seance) {

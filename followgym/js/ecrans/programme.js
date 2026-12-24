@@ -1,59 +1,173 @@
-// Onglet « Programme » : les prochaines séances et le détail de chacune.
+// Onglet « Programme » : le calendrier du mois, puis un bloc par séance.
 
 import { ecrirePlusieurs, lireReglage, toutLire } from '../db.js';
+import { etatsDuMois, nomCourt, teinteDe, totaux } from '../agenda.js';
 import { dureeEstimee, prescrire } from '../calculs.js';
 import { heureDuJour, signatureCalendrier } from '../calendrier.js';
 import { MINUTES_ECHAUFFEMENT } from '../echauffement.js';
-import { EXERCICES } from '../exercices.js';
-import { exercicesACharger, modifierSeanceProgramme, prochainesSeances, remplacerDansProgramme } from '../programme.js';
-import { LIMITES_SERIES } from '../seance.js';
-import { confirmer, dateLocale, dessinerExercices, echapper, formaterJour } from '../interface.js';
+import { EXERCICES, imageDe } from '../exercices.js';
+import { icone } from '../icones.js';
+import { JOURS } from '../profil.js';
+import { exercicesACharger, modifierSeanceProgramme, remplacerDansProgramme } from '../programme.js';
+import { LIMITES_SERIES, commencerSeance, seanceEnCours } from '../seance.js';
+import {
+  confirmer, dateLocale, dessinerAffiche, dessinerExercices, echapper, formaterCharge, formaterJour
+} from '../interface.js';
 import { MAX_EXERCICES_SEANCE, choisirExercice } from './ajouter.js';
+import { dessinerTuiles, relierTuiles } from './parametre.js';
 import { choisirAlternative } from './remplacer.js';
 
-export async function afficherProgramme(contenu, { profil, programme, cle: cleModifiee, ouvertes }) {
-  const { progression, seances } = await toutLire();
+const MOIS_A_VENIR = 12; // le calendrier s'arrête un an plus tard
+
+// « vue » garde le mois affiché et le jour choisi quand l'écran est redessiné.
+export async function afficherProgramme(contenu, contexte) {
+  const { profil, programme, allerVers, rafraichir, cle: cleModifiee, ouvertes = [] } = contexte;
+  const { progression, seances, series } = await toutLire();
   const charges = new Map(progression.map((ligne) => [ligne.exerciceId, ligne.charge]));
   const repos = await lireReglage('repos');
   const calendrier = await lireReglage('calendrier');
   const perime = calendrier?.exporte && calendrier.exporte !== signatureCalendrier(profil, programme, calendrier);
   const aCharger = exercicesACharger(programme);
-  const manquants = aCharger.filter((e) => e.principal && !charges.has(e.id)).length;
-  // Une fois la séance du jour terminée, la liste commence au lendemain.
-  const depart = new Date();
-  if (seances.some((s) => s.statut === 'terminee' && s.date === dateLocale(depart))) depart.setDate(depart.getDate() + 1);
-  const prochaines = prochainesSeances(programme, profil.jours, depart, profil.jours.length);
+  const connus = aCharger.filter((e) => charges.has(e.id)).length;
+  const enCours = seanceEnCours(seances);
+  const maintenant = new Date();
+  const vue = contexte.vue ?? { annee: maintenant.getFullYear(), mois: maintenant.getMonth(), choisi: dateLocale(maintenant) };
+  const minutesDe = (seance) => dureeEstimee(seance.exercices, repos) + MINUTES_ECHAUFFEMENT;
+
+  // Le calendrier remonte jusqu'au mois de la première séance.
+  const rangMois = (date) => date.getFullYear() * 12 + date.getMonth();
+  const premiere = seances.reduce((min, s) => Math.min(min, rangMois(new Date(s.debut))), rangMois(maintenant));
 
   contenu.innerHTML = `
     <h1>Programme</h1>
-    <section class="carte">
-      <dl class="infos">
-        ${prochaines.map(({ date, seance }) => `
-          <div><dt>${dateLocale(date) === dateLocale(new Date()) ? 'Aujourd\'hui' : formaterJour(date)}</dt><dd>${echapper(seance.nom)}${calendrier ? `, ${heureDuJour(calendrier, date.getDay() || 7)}` : ''}</dd></div>`).join('')}
-      </dl>
-    </section>
-    <nav class="menu" aria-label="Réglages du programme">
-      ${programme.parJour ? '<a href="#profil-jours">Choisir la séance de chaque jour</a>' : ''}
-      <a href="#calendrier">Heures et calendrier iPhone${perime ? '<span class="detail erreur">Ton calendrier n\'est plus à jour</span>' : ''}</a>
-      ${aCharger.length ? `<a href="#rm">Mes RM${manquants ? `<span class="detail doux">${manquants} à renseigner, facultatif</span>` : ''}</a>` : ''}
-    </nav>
-    <h2>Mes séances</h2>
+    <section id="mois" class="panneau" aria-label="Calendrier"></section>
+    <section id="jour" aria-live="polite"></section>
     <p id="erreur-generale" class="erreur" role="alert"></p>
-    ${programme.seances.map((seance, i) => `
-      <details class="seance-programme" data-cle="${seance.cle}" ${(ouvertes ? ouvertes.includes(seance.cle) : i === 0) ? 'open' : ''}>
-        <summary>${echapper(seance.nom)} <span class="doux">· ${dureeEstimee(seance.exercices, repos) + MINUTES_ECHAUFFEMENT} min</span></summary>
-        ${dessinerExercices(seance.exercices, charges, seance.cle)}
-        <p class="erreur" role="alert"></p>
-        <button type="button" class="secondaire large" data-ajouter="${seance.cle}" hidden>Ajouter un exercice</button>
-        <button type="button" class="lien gauche" data-modifier="${seance.cle}">Modifier cette séance</button>
-      </details>`).join('')}
-    ${conseils(profil).map((texte) => `<p class="doux">${texte}</p>`).join('')}
+    <h2>Mes séances</h2>
+    <div class="blocs-seances">
+      ${programme.seances.map((seance) => `
+        <details class="seance-programme ${teinteDe(seance.cle)}" data-cle="${seance.cle}" ${ouvertes.includes(seance.cle) ? 'open' : ''}>
+          <summary>
+            <img src="${imageDe(seance.exercices[0].exerciceId)}" alt="" width="960" height="480">
+            <span class="bloc-nom">${echapper(nomCourt(seance))}</span>
+            <span class="bloc-infos">${nombreExercices(seance)} · ${minutesDe(seance)} min</span>
+            ${programme.parJour ? `<span class="bloc-infos">${JOURS.filter((j) => programme.parJour[j.valeur] === seance.cle).map((j) => j.court).join(' · ')}</span>` : ''}
+          </summary>
+          <div class="corps-bloc">
+            ${dessinerExercices(seance.exercices, charges, seance.cle)}
+            <p class="erreur" role="alert"></p>
+            <button type="button" class="secondaire large" data-ajouter="${seance.cle}" hidden>Ajouter un exercice</button>
+            <button type="button" class="secondaire large" data-modifier="${seance.cle}">Modifier cette séance</button>
+          </div>
+        </details>`).join('')}
+    </div>
+    <h2>Régler</h2>
+    <div class="grille-tuiles deux">
+      ${dessinerTuiles(profil, ['typeProgramme', 'duree', 'jours', 'typesParJour'])}
+      <a class="tuile" href="#calendrier">${icone('heures')}<span class="tuile-nom">Heures et rappels</span>
+        <strong>${perime ? '<span class="erreur">À remettre à jour</span>' : 'Calendrier iPhone'}</strong></a>
+      ${aCharger.length ? `<a class="tuile" href="#rm">${icone('haltere')}<span class="tuile-nom">Mes RM</span>
+        <strong>${connus} sur ${aCharger.length}</strong></a>` : ''}
+    </div>
+    ${conseils(profil).map((texte) => `<p class="conseil">${texte}</p>`).join('')}
   `;
+
+  relierTuiles(contenu, rafraichir);
+
+  // ---------- Calendrier ----------
+
+  function dessinerCalendrier() {
+    const { annee, mois } = vue;
+    const etats = etatsDuMois(annee, mois, { programme, jours: profil.jours, seances, maintenant });
+    const rang = annee * 12 + mois;
+    const titre = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(new Date(annee, mois, 1));
+    const vides = (new Date(annee, mois, 1).getDay() + 6) % 7; // la semaine commence le lundi
+
+    contenu.querySelector('#mois').innerHTML = `
+      <div class="cal-tete">
+        <button type="button" class="rond" data-mois="-1" aria-label="Mois précédent" ${rang <= premiere ? 'disabled' : ''}>‹</button>
+        <h2 aria-live="polite">${titre.charAt(0).toUpperCase() + titre.slice(1)}</h2>
+        <button type="button" class="rond" data-mois="1" aria-label="Mois suivant" ${rang >= rangMois(maintenant) + MOIS_A_VENIR ? 'disabled' : ''}>›</button>
+      </div>
+      <div class="cal-grille">
+        ${JOURS.map((j) => `<span class="cal-jour" aria-hidden="true">${j.court}</span>`).join('')}
+        ${'<span></span>'.repeat(vides)}
+        ${etats.map(dessinerCase).join('')}
+      </div>
+      <ul class="cal-legende" aria-hidden="true">
+        <li><span class="echantillon faite"></span>Faite</li>
+        <li><span class="echantillon prevue"></span>Prévue</li>
+        ${etats.some((e) => e.ratee) ? '<li><span class="echantillon ratee"></span>À rattraper</li>' : ''}
+      </ul>`;
+    dessinerJour(etats.find((e) => e.cle === vue.choisi));
+  }
+
+  function dessinerCase(etat) {
+    const seance = etat.faites[0] ?? etat.prevue ?? etat.ratee;
+    const statut = etat.faites.length ? 'faite' : etat.prevue ? 'prevue' : etat.ratee ? 'ratee' : '';
+    const lu = { faite: 'faite', prevue: 'prévue', ratee: 'à rattraper' }[statut];
+    return `
+      <button type="button" class="cal-case ${statut} ${seance ? teinteDe(seance.cle) : ''} ${etat.aujourdhui ? 'aujourdhui' : ''}"
+        data-jour="${etat.cle}" aria-pressed="${etat.cle === vue.choisi}" ${etat.aujourdhui ? 'aria-current="date"' : ''}
+        aria-label="${formaterJour(etat.date)}, ${seance ? `${echapper(seance.nom)}, ${lu}` : 'repos'}">
+        <span class="cal-numero">${etat.date.getDate()}</span>
+        ${seance ? `<span class="cal-nom">${echapper(nomCourt(seance))}</span>` : ''}
+      </button>`;
+  }
+
+  // Sous le calendrier : ce qui est fait ou prévu le jour choisi.
+  function dessinerJour(etat) {
+    const zone = contenu.querySelector('#jour');
+    if (!etat) {
+      zone.innerHTML = '<p class="doux centre">Touche un jour pour voir sa séance.</p>';
+      return;
+    }
+    const surtitre = etat.aujourdhui ? 'Aujourd\'hui' : formaterJour(etat.date);
+    const blocs = etat.faites.map((s) => {
+      const bilan = totaux([s], series, profil);
+      return dessinerAffiche({
+        teinte: teinteDe(s.cle),
+        surtitre: `${surtitre} · faite`,
+        titre: s.nom,
+        exerciceId: s.exercices[0].exerciceId,
+        infos: [['duree', `${bilan.minutes} min`], ...(bilan.kilos ? [['haltere', formaterCharge(bilan.kilos)]] : [])],
+        suite: `<button type="button" class="clair" data-detail="${s.id}">Voir le détail</button>`
+      });
+    });
+    const aFaire = etat.prevue ?? etat.ratee;
+    if (aFaire) {
+      const lancable = etat.aujourdhui || etat.ratee;
+      let suite = `<button type="button" class="clair" data-voir="${aFaire.cle}">Voir les exercices</button>`;
+      if (lancable) {
+        suite = enCours
+          ? '<a class="bouton clair" href="#seance">Reprendre la séance en cours</a>'
+          : `<button type="button" class="clair" data-commencer="${aFaire.cle}">${etat.ratee ? 'Rattraper' : 'Commencer'}</button>`;
+      }
+      blocs.push(dessinerAffiche({
+        teinte: teinteDe(aFaire.cle),
+        surtitre: etat.ratee ? `${surtitre} · à rattraper` : surtitre,
+        titre: aFaire.nom,
+        exerciceId: aFaire.exercices[0].exerciceId,
+        infos: [
+          ...(calendrier && !etat.ratee ? [['heures', heureDuJour(calendrier, etat.date.getDay() || 7)]] : []),
+          ['duree', `${minutesDe(aFaire)} min`],
+          ['haltere', nombreExercices(aFaire)]
+        ],
+        suite
+      }));
+    }
+    zone.innerHTML = blocs.join('') || `
+      <div class="repos-jour">${icone('repos')}<span><strong>${surtitre}</strong>
+        <span class="detail doux">${etat.passe ? 'Aucune séance ce jour-là' : 'Jour de repos'}</span></span></div>`;
+  }
+
+  dessinerCalendrier();
 
   // Les outils n'apparaissent qu'à la demande, et restent ouverts après un changement.
   function ouvrirOutils(cle) {
     const bloc = contenu.querySelector(`.seance-programme[data-cle="${cle}"]`);
     bloc.open = true;
+    bloc.querySelector('.exercices').classList.remove('tuiles');
     for (const zone of bloc.querySelectorAll('.outils-exercice, [data-ajouter]')) zone.hidden = false;
     bloc.querySelector('[data-modifier]').hidden = true;
     return bloc;
@@ -66,7 +180,7 @@ export async function afficherProgramme(contenu, { profil, programme, cle: cleMo
       const nouveau = document.createElement('div');
       const defilement = window.scrollY;
       const ouvertes = [...contenu.querySelectorAll('.seance-programme[open]')].map((d) => d.dataset.cle);
-      await afficherProgramme(nouveau, { profil, programme: ligne, cle, ouvertes });
+      await afficherProgramme(nouveau, { ...contexte, programme: ligne, cle, ouvertes, vue });
       contenu.replaceWith(nouveau);
       window.scrollTo(0, defilement);
       nouveau.querySelector(cible)?.focus({ preventScroll: true });
@@ -90,6 +204,47 @@ export async function afficherProgramme(contenu, { profil, programme, cle: cleMo
   });
 
   async function traiter(evenement) {
+    const mois = evenement.target.closest('[data-mois]');
+    if (mois) {
+      const date = new Date(vue.annee, vue.mois + Number(mois.dataset.mois), 1);
+      Object.assign(vue, { annee: date.getFullYear(), mois: date.getMonth() });
+      dessinerCalendrier();
+      const bouton = contenu.querySelector(`[data-mois="${mois.dataset.mois}"]`);
+      (bouton.disabled ? contenu.querySelector('[data-mois]:not(:disabled)') : bouton)?.focus({ preventScroll: true });
+      return;
+    }
+    const jour = evenement.target.closest('[data-jour]');
+    if (jour) {
+      vue.choisi = jour.dataset.jour;
+      dessinerCalendrier();
+      contenu.querySelector(`[data-jour="${vue.choisi}"]`).focus({ preventScroll: true });
+      return;
+    }
+    const detail = evenement.target.closest('[data-detail]');
+    if (detail) {
+      allerVers('historique', { ouvrir: detail.dataset.detail });
+      return;
+    }
+    const voir = evenement.target.closest('[data-voir]');
+    if (voir) {
+      const bloc = contenu.querySelector(`.seance-programme[data-cle="${voir.dataset.voir}"]`);
+      bloc.open = true;
+      bloc.querySelector('summary').focus({ preventScroll: true });
+      bloc.scrollIntoView({ block: 'start' });
+      return;
+    }
+    const commencer = evenement.target.closest('[data-commencer]');
+    if (commencer) {
+      try {
+        await commencerSeance({ cle: commencer.dataset.commencer, lieu: profil.lieu, profil, programme });
+        allerVers('seance');
+      } catch (erreur) {
+        console.error(erreur);
+        contenu.querySelector('#erreur-generale').textContent = 'La séance n\'a pas pu démarrer. Réessaie.';
+      }
+      return;
+    }
+
     const modifier = evenement.target.closest('[data-modifier]');
     if (modifier) {
       ouvrirOutils(modifier.dataset.modifier).querySelector('[data-outil]').focus({ preventScroll: true });
@@ -139,6 +294,10 @@ export async function afficherProgramme(contenu, { profil, programme, cle: cleMo
         (liste) => liste.map((e) => (e.exerciceId === id ? { ...e, series } : e))), cle, cible(id, outil.dataset.outil));
     }
   }
+}
+
+function nombreExercices({ exercices }) {
+  return `${exercices.length} exercice${exercices.length > 1 ? 's' : ''}`;
 }
 
 function conseils(profil) {

@@ -1,9 +1,9 @@
-// Création du profil en trois étapes. Le même écran sert à le modifier.
+// Création du profil en trois étapes. Ensuite, chaque réponse se change dans parametre.js.
 
 import { ecrire, ecrireReglage, lireReglage, supprimer, toutRemplacer } from '../db.js';
-import { CHOIX, JOURS, TYPES_PPL, completerTypes, conseilProgramme, validerProfil } from '../profil.js';
+import { conseilProgramme, validerProfil } from '../profil.js';
 import { verifierSauvegarde } from '../sauvegarde.js';
-import { confirmer, echapper } from '../interface.js';
+import { dessinerChamp, dessinerTypes, lireFormulaire } from './champs.js';
 
 const ETAPES = [
   { titre: 'Toi', champs: ['age', 'poids', 'taille'] },
@@ -11,25 +11,10 @@ const ETAPES = [
   { titre: 'Ton organisation', champs: ['jours', 'duree', 'typeProgramme'] }
 ];
 
-const QUESTIONS = {
-  age: 'Âge (ans)',
-  poids: 'Poids (kg)',
-  taille: 'Taille (cm)',
-  lieu: 'Où t\'entraînes-tu ?',
-  niveau: 'Quel est ton niveau ?',
-  objectif: 'Quel est ton objectif ?',
-  jours: 'Quels jours t\'entraînes-tu ?',
-  duree: 'Combien de temps dure une séance ?',
-  typeProgramme: 'Quel type de programme veux-tu ?'
-};
-
-// « profil » vaut null à la création. « terminer » est appelée à la fin ou en cas d'annulation.
-export async function afficherDemarrage(contenu, { profil, terminer, etape: premiere = 0 }) {
-  const creation = !profil;
-  const depart = creation ? (await lireReglage('brouillon')) || {} : { ...profil };
-  const reponses = { ...depart };
-  let etape = premiere;
-  let modifie = false;
+// « terminer » reçoit le profil créé, ou rien après un import.
+export async function afficherDemarrage(contenu, { terminer }) {
+  const reponses = { ...await lireReglage('brouillon') };
+  let etape = 0;
 
   function dessiner(erreurs = {}) {
     const { titre, champs } = ETAPES[etape];
@@ -37,9 +22,9 @@ export async function afficherDemarrage(contenu, { profil, terminer, etape: prem
 
     contenu.innerHTML = `
       <p class="date">Étape ${etape + 1} sur ${ETAPES.length}</p>
+      <progress class="avancee" value="${etape + 1}" max="${ETAPES.length}" aria-hidden="true"></progress>
       <h1 tabindex="-1">${titre}</h1>
-      ${creation && etape === 0 ? '<p>Bienvenue dans FollowGym. Tes réponses servent à préparer ton programme et restent sur cet appareil.</p>' : ''}
-      ${creation ? '' : '<p class="doux">Changer le lieu, le niveau, l\'objectif, la durée ou les séances recrée ton programme. Tes charges et ton historique sont gardés, mais pas tes exercices remplacés.</p>'}
+      ${etape === 0 ? '<p>Bienvenue dans FollowGym. Tes réponses servent à préparer ton programme et restent sur cet appareil.</p>' : ''}
       <form novalidate>
         ${champs.map((champ) => dessinerChamp(champ, reponses, erreurs[champ])).join('')}
         <div id="types-ppl"></div>
@@ -47,11 +32,10 @@ export async function afficherDemarrage(contenu, { profil, terminer, etape: prem
         <p id="erreur-generale" class="erreur" role="alert"></p>
         <div class="actions">
           ${etape > 0 ? '<button type="button" class="secondaire" id="retour">Retour</button>' : ''}
-          <button type="submit">${derniere ? (creation ? 'Créer mon profil' : 'Enregistrer') : 'Continuer'}</button>
+          <button type="submit">${derniere ? 'Créer mon profil' : 'Continuer'}</button>
         </div>
       </form>
-      ${creation ? '' : '<button type="button" class="lien" id="annuler">Annuler les modifications</button>'}
-      ${creation && etape === 0 ? `
+      ${etape === 0 ? `
         <section class="carte">
           <h2>Tu as déjà une sauvegarde ?</h2>
           <p class="doux">Choisis ton fichier JSON pour retrouver ton profil et tes séances.</p>
@@ -67,18 +51,16 @@ export async function afficherDemarrage(contenu, { profil, terminer, etape: prem
       const { jour } = evenement.target.dataset;
       if (jour) reponses.typesParJour = { ...reponses.typesParJour, [jour]: evenement.target.value };
       Object.assign(reponses, lireFormulaire(formulaire, champs));
-      modifie = true;
       if (!jour) afficherTypes();
       afficherConseil();
-      // À la création, les réponses sont gardées même si l'app se ferme.
-      if (creation) ecrireReglage('brouillon', { ...reponses }).catch(() => {});
+      // Les réponses sont gardées même si l'app se ferme.
+      ecrireReglage('brouillon', { ...reponses }).catch(() => {});
     });
     formulaire.addEventListener('submit', (evenement) => {
       evenement.preventDefault();
       valider();
     });
     contenu.querySelector('#retour')?.addEventListener('click', () => changerEtape(etape - 1));
-    contenu.querySelector('#annuler')?.addEventListener('click', annuler);
     contenu.querySelector('#fichier')?.addEventListener('change', importer);
     afficherTypes();
     afficherConseil();
@@ -88,21 +70,8 @@ export async function afficherDemarrage(contenu, { profil, terminer, etape: prem
   function afficherTypes() {
     if (etape !== 2) return;
     const jours = [...(reponses.jours || [])].sort();
-    const types = completerTypes(jours, reponses.typesParJour);
     const visible = reponses.typeProgramme === 'ppl' && jours.length > 0;
-    contenu.querySelector('#types-ppl').innerHTML = !visible ? '' : `
-      <fieldset class="choix">
-        <legend>Quelle séance chaque jour ?</legend>
-        <div class="options">
-          ${jours.map((jour) => `
-            <label class="jour-type">
-              <span>${JOURS.find((j) => j.valeur === jour).libelle}</span>
-              <select data-jour="${jour}">
-                ${TYPES_PPL.map((t) => `<option value="${t.valeur}" ${t.valeur === types[jour] ? 'selected' : ''}>${t.libelle}</option>`).join('')}
-              </select>
-            </label>`).join('')}
-        </div>
-      </fieldset>`;
+    contenu.querySelector('#types-ppl').innerHTML = visible ? dessinerTypes(jours, reponses.typesParJour) : '';
   }
 
   function afficherConseil() {
@@ -141,7 +110,7 @@ export async function afficherDemarrage(contenu, { profil, terminer, etape: prem
       await ecrire('profil', {
         ...resultat.profil,
         id: 'moi',
-        creeLe: creation ? new Date().toISOString() : profil.creeLe
+        creeLe: new Date().toISOString()
       });
     } catch (erreur) {
       console.error(erreur);
@@ -149,21 +118,10 @@ export async function afficherDemarrage(contenu, { profil, terminer, etape: prem
         'Ton profil n\'a pas pu être enregistré. Tes réponses sont toujours affichées : réessaie.';
       return;
     }
-    if (creation) {
-      supprimer('reglages', 'brouillon').catch(() => {});
-      // Demande au navigateur de ne pas effacer les données automatiquement.
-      navigator.storage?.persist?.().catch(() => {});
-    }
+    supprimer('reglages', 'brouillon').catch(() => {});
+    // Demande au navigateur de ne pas effacer les données automatiquement.
+    navigator.storage?.persist?.().catch(() => {});
     terminer(resultat.profil);
-  }
-
-  async function annuler() {
-    const abandon = !modifie || await confirmer({
-      titre: 'Annuler les modifications ?',
-      texte: 'Ton profil restera comme avant.',
-      action: 'Oui, annuler'
-    });
-    if (abandon) terminer();
   }
 
   async function importer(evenement) {
@@ -179,52 +137,4 @@ export async function afficherDemarrage(contenu, { profil, terminer, etape: prem
   }
 
   dessiner();
-}
-
-// Lit les réponses de l'étape affichée.
-function lireFormulaire(formulaire, champs) {
-  const donnees = new FormData(formulaire);
-  const lues = {};
-  for (const champ of champs) {
-    if (champ === 'jours') lues.jours = donnees.getAll('jours').map(Number);
-    else lues[champ] = donnees.get(champ) ?? undefined;
-  }
-  return lues;
-}
-
-function dessinerChamp(champ, reponses, erreur) {
-  const messageErreur = `<p class="erreur" id="erreur-${champ}">${echapper(erreur)}</p>`;
-  const lienErreur = erreur ? `aria-invalid="true" aria-describedby="erreur-${champ}"` : '';
-
-  if (champ in CHOIX || champ === 'jours') {
-    const plusieurs = champ === 'jours';
-    const options = plusieurs ? JOURS : CHOIX[champ];
-    const choisies = (plusieurs ? reponses.jours || [] : [reponses[champ]]).map(String);
-    return `
-      <fieldset class="${plusieurs ? 'jours' : 'choix'}" ${erreur ? `aria-describedby="erreur-${champ}"` : ''}>
-        <legend>${QUESTIONS[champ]}</legend>
-        <div class="options">
-          ${options.map((option) => `
-            <label>
-              <input type="${plusieurs ? 'checkbox' : 'radio'}" name="${champ}" value="${option.valeur}"
-                ${plusieurs ? `aria-label="${option.libelle}"` : ''}
-                ${choisies.includes(String(option.valeur)) ? 'checked' : ''}>
-              <span>${plusieurs ? option.court : option.libelle}</span>
-            </label>`).join('')}
-        </div>
-        ${messageErreur}
-      </fieldset>`;
-  }
-
-  const clavier = champ === 'poids' ? 'decimal' : 'numeric';
-  const valeur = typeof reponses[champ] === 'number'
-    ? String(reponses[champ]).replace('.', ',')
-    : reponses[champ];
-  return `
-    <div class="champ">
-      <label for="champ-${champ}">${QUESTIONS[champ]}</label>
-      <input id="champ-${champ}" name="${champ}" type="text" inputmode="${clavier}"
-        autocomplete="off" maxlength="6" value="${echapper(valeur)}" ${lienErreur}>
-      ${messageErreur}
-    </div>`;
 }

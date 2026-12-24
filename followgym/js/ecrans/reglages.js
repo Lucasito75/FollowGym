@@ -1,10 +1,10 @@
 // Onglet « Réglages » : profil, sauvegarde, effacement et état de l'app.
 
 import { ecrireReglage, lireReglage, toutEffacer, toutLire, toutRemplacer } from '../db.js';
-import { libelle, libelleJours } from '../profil.js';
 import { creerCsv, creerSauvegarde, enregistrerFichier, verifierSauvegarde } from '../sauvegarde.js';
 import { demanderNotifications, etatNotifications, garderAlerte, lireAlerte } from '../notification.js';
 import { essayerSon } from '../son.js';
+import { dessinerTuiles, relierTuiles } from './parametre.js';
 import { confirmer, dateLocale, echapper, formaterDate, formaterRepos } from '../interface.js';
 
 const CHOIX_REPOS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
@@ -36,29 +36,23 @@ function texteDernierExport(date) {
 }
 
 // « recharger » redessine l'app après un import ou un effacement.
-export async function afficherReglages(contenu, { profil, recharger }) {
+export async function afficherReglages(contenu, { profil, recharger, rafraichir }) {
   const repos = (await lireReglage('repos')) || {};
   const dernierExport = await lireReglage('dernierExport');
   const alerte = (await lireAlerte()) ?? { actif: false, verrouille: false };
 
   contenu.innerHTML = `
     <h1>Réglages</h1>
+    <p class="doux">Touche un réglage pour le changer. Les autres ne bougent pas.</p>
     <section class="carte">
-      <h2>Mon profil</h2>
-      <dl class="infos">
-        ${ligne('Âge', `${profil.age} ans`)}
-        ${ligne('Poids', `${profil.poids.toLocaleString('fr-FR')} kg`)}
-        ${ligne('Taille', `${profil.taille} cm`)}
-        ${ligne('Lieu', libelle('lieu', profil.lieu))}
-        ${ligne('Niveau', libelle('niveau', profil.niveau))}
-        ${ligne('Objectif', libelle('objectif', profil.objectif))}
-        ${ligne('Jours', libelleJours(profil))}
-        ${ligne('Durée', libelle('duree', profil.duree))}
-        ${ligne('Programme', libelle('typeProgramme', profil.typeProgramme))}
-      </dl>
-      <a class="bouton secondaire" href="#profil">Modifier mon profil</a>
+      <h2>Toi</h2>
+      <div class="grille-tuiles">${dessinerTuiles(profil, ['age', 'poids', 'taille'])}</div>
     </section>
     <section class="carte">
+      <h2>Ton entraînement</h2>
+      <div class="grille-tuiles deux">${dessinerTuiles(profil, ['lieu', 'niveau', 'objectif', 'duree', 'typeProgramme', 'jours', 'typesParJour'])}</div>
+    </section>
+    <section class="carte panneau">
       <h2>Minuteur de repos</h2>
       <label class="ligne-reglage">Repos entre les séries
         <select id="repos-defaut">
@@ -77,7 +71,7 @@ export async function afficherReglages(contenu, { profil, recharger }) {
           <span class="detail doux">Coupe ta musique pendant chaque repos : l'iPhone ne laisse l'app active que si elle joue un son.</span></span></label>
       <p id="message-repos" role="status"></p>
     </section>
-    <section class="carte">
+    <section class="carte panneau">
       <h2>Mes données</h2>
       <p class="doux" id="dernier-export">${texteDernierExport(dernierExport)}</p>
       <div class="pile">
@@ -90,7 +84,7 @@ export async function afficherReglages(contenu, { profil, recharger }) {
       </div>
       <p id="message" role="status"></p>
     </section>
-    <section class="carte">
+    <section class="carte panneau">
       <h2>État de l'app</h2>
       <dl class="infos">
         ${ligne('Mode hors ligne', 'Vérification…', 'etat-hors-ligne')}
@@ -98,7 +92,7 @@ export async function afficherReglages(contenu, { profil, recharger }) {
         ${ligne('Version', 'Vérification…', 'etat-version')}
       </dl>
     </section>
-    <section class="carte">
+    <section class="carte panneau">
       <details>
         <summary>Installer sur iPhone</summary>
         <ol>
@@ -109,6 +103,8 @@ export async function afficherReglages(contenu, { profil, recharger }) {
       </details>
     </section>
   `;
+
+  relierTuiles(contenu, rafraichir);
 
   const message = contenu.querySelector('#message');
   function annoncer(texte, estErreur = false) {
