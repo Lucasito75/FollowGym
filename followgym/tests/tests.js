@@ -7,7 +7,8 @@ import { echauffement } from '../js/echauffement.js';
 import { graduations, pointsParExercice } from '../js/graphique.js';
 import { arrondirCharge, changerRepos, chargeDepart, dureeEstimee, reposEffectif, estimerRM, prescrire } from '../js/calculs.js';
 import { EXERCICES, GROUPES, avecCharge, groupeDe } from '../js/exercices.js';
-import { avancerProgramme, creerProgramme, prochainesSeances, remplacerDansProgramme, seancesRatees } from '../js/programme.js';
+import { etatsDuMois, etatsJours, lundiDe, nomCourt, teinteDe, totaux } from '../js/agenda.js';
+import { avancerProgramme, creerProgramme, modifierSeanceProgramme, prochainesSeances, remplacerDansProgramme, reprendreExercices, seancesRatees } from '../js/programme.js';
 import { chargeSuivante, decider, objectifDuJour, variante } from '../js/progression.js';
 import { calculerBilan, depenseRepos, kilosDe, metDe } from '../js/bilan.js';
 import { creerPiste } from '../js/son.js';
@@ -490,6 +491,57 @@ test('La piste contient le silence demandé, puis la voix', () => {
   const vue = new DataView(creerPiste(2, new Float32Array([0.5, -2]), 100));
   egal([vue.byteLength, vue.getUint32(40, true), vue.getInt16(44 + 398, true), vue.getInt16(44 + 400, true), vue.getInt16(44 + 402, true)],
     [448, 404, 0, 16383, -32767]);
+});
+
+// ---------- Calendrier du mois et changement d'un seul paramètre ----------
+
+const PPL = { ...PROFIL, typeProgramme: 'ppl', jours: [1, 3, 5], typesParJour: { 1: 'poussee', 3: 'tirage', 5: 'jambes' } };
+const MARDI = new Date(2026, 11, 22, 10);
+const contexte = (profil, seances = [], maintenant = MARDI) => ({
+  programme: creerProgramme(profil, new Date(2026, 11, 20)), jours: profil.jours, seances, maintenant
+});
+const terminee = (cle, date) => ({
+  id: date, cle, nom: 'Push', statut: 'terminee', date, debut: `${date}T10:00:00`, fin: `${date}T10:30:00`, exercices: []
+});
+
+test('Le mois montre une case par jour, avec les séances à venir seulement', () => {
+  const mois = etatsDuMois(2026, 11, contexte(PPL));
+  egal(mois.length, 31);
+  egal(mois.filter((j) => j.prevue).map((j) => `${j.date.getDate()} ${j.prevue.nom}`),
+    ['23 Pull', '25 Legs', '28 Push', '30 Pull']);
+});
+test('Une séance ratée est à rattraper, une séance faite ne l\'est plus', () => {
+  const lundi = (seances) => etatsJours({ ...contexte(PPL, seances), debut: lundiDe(MARDI), nombre: 7 })[0];
+  egal([lundi([]).ratee?.nom, lundi([]).faites.length], ['Push', 0]);
+  const faite = lundi([terminee('poussee_a', '2026-12-21')]);
+  egal([faite.ratee, faite.faites.length], [null, 1]);
+});
+test('Une séance faite aujourd\'hui n\'est plus prévue aujourd\'hui', () => {
+  const mercredi = new Date(2026, 11, 23, 20);
+  const jour = etatsDuMois(2026, 11, contexte(PPL, [terminee('tirage_a', '2026-12-23')], mercredi))[22];
+  egal([jour.aujourdhui, jour.faites.length, jour.prevue], [true, 1, null]);
+});
+test('Un mois lointain est rempli jusqu\'au bout, un mois passé reste vide', () => {
+  const lointain = etatsDuMois(2027, 10, contexte(PPL));
+  egal(lointain.filter((j) => PPL.jours.includes(j.date.getDay() || 7)).every((j) => j.prevue), true);
+  egal(etatsDuMois(2026, 9, contexte(PPL)).some((j) => j.prevue), false);
+});
+test('Le nom court et la couleur suivent le type de séance', () => {
+  egal([nomCourt({ cle: 'haut_a', nom: 'Haut du corps A' }), nomCourt({ cle: 'libre', nom: 'Ma séance' })], ['Haut A', 'Libre']);
+  egal([teinteDe('poussee_b'), teinteDe('bas_a'), teinteDe('libre')], ['teinte-rouge', 'teinte-noir', 'teinte-libre']);
+});
+test('Les totaux additionnent les séances', () => {
+  const seance = terminee('poussee_a', '2026-12-21');
+  const serie = { seanceId: seance.id, exerciceId: 'developpe_couche', chargeRealisee: 50, repetitionsRealisees: 10, valideeLe: '2026-12-21T10:10:00' };
+  const { seances, kilos } = totaux([seance], [serie, { ...serie, seanceId: 'autre' }], PROFIL);
+  egal([seances, kilos], [1, 500]);
+});
+test('Changer de jours garde les exercices modifiés, changer de niveau les recrée', () => {
+  const ancien = modifierSeanceProgramme(creerProgramme(PPL, DATE), 'poussee_a', (liste) => liste.slice(0, 2));
+  const apres = (changement) => reprendreExercices(ancien, creerProgramme({ ...PPL, ...changement }, DATE))
+    .seances.find((s) => s.cle === 'poussee_a').exercices.length;
+  egal(apres({ jours: [2, 4, 6], typesParJour: { 2: 'poussee', 4: 'tirage', 6: 'jambes' } }), 2);
+  egal(apres({ niveau: 'avance' }) > 2, true);
 });
 
 // ---------- Lancement ----------

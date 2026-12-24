@@ -1,10 +1,14 @@
-// Onglet « Aujourd'hui » : la date, les rappels et la séance à faire.
+// Onglet « Aujourd'hui » : la semaine en cours, la séance à faire et les rappels.
 
 import { lireReglage, toutLire } from '../db.js';
+import { etatsJours, lundiDe, nomCourt, teinteDe, totaux } from '../agenda.js';
 import { dureeEstimee } from '../calculs.js';
 import { heureDuJour } from '../calendrier.js';
 import { MINUTES_ECHAUFFEMENT } from '../echauffement.js';
-import { dateLocale, dessinerExercices, echapper, formaterDate, formaterJour } from '../interface.js';
+import { JOURS } from '../profil.js';
+import {
+  dateLocale, dessinerAffiche, dessinerExercices, echapper, formaterCharge, formaterDate, formaterDuree, formaterJour
+} from '../interface.js';
 import { lireSeancesLibres } from '../libre.js';
 import { prochainesSeances, seancesRatees } from '../programme.js';
 import { exportARappeler } from '../sauvegarde.js';
@@ -19,7 +23,7 @@ function dateDuJour() {
 
 export async function afficherAujourdhui(contenu, { profil, programme, allerVers }) {
   const maintenant = new Date();
-  const { progression, seances } = await toutLire();
+  const { progression, seances, series } = await toutLire();
   const charges = new Map(progression.map((ligne) => [ligne.exerciceId, ligne.charge]));
   const repos = await lireReglage('repos');
   const calendrier = await lireReglage('calendrier');
@@ -38,21 +42,35 @@ export async function afficherAujourdhui(contenu, { profil, programme, allerVers
   const heure = heureDuJour(calendrier, date.getDay() || 7);
   const minutes = dureeEstimee(seance.exercices, repos) + MINUTES_ECHAUFFEMENT;
 
+  const semaine = etatsJours({ debut: lundiDe(maintenant), nombre: 7, programme, jours: profil.jours, seances, maintenant });
+  const bilanSemaine = dessinerTotaux(totaux(semaine.flatMap((j) => j.faites), series, profil), profil.jours.length);
+
   contenu.innerHTML = `
     <p class="date">${dateDuJour()}</p>
-    ${enCours ? dessinerEnCours(enCours) : `
-      <h1>${titre(faite, duJour, seance)}</h1>
-      <p class="doux">${duJour
-        ? `${calendrier ? `${heure} · ` : ''}Environ ${minutes} min, échauffement compris`
-        : `Prochaine séance : ${echapper(seance.nom)}, ${formaterJour(date).toLowerCase()}${calendrier ? ` à ${heure}` : ''}`}</p>
-      ${duJour ? `<button type="button" class="large" data-commencer="${seance.cle}">Commencer</button>` : ''}
+    ${dessinerSemaine(semaine)}
+    ${enCours ? dessinerEnCours(enCours) + bilanSemaine : `
+      ${dessinerAffiche({
+        teinte: teinteDe(seance.cle),
+        niveau: 'h1',
+        surtitre: duJour ? 'Séance du jour' : `${faite ? 'Séance terminée' : 'Jour de repos'} · prochaine séance`,
+        titre: seance.nom,
+        exerciceId: seance.exercices[0].exerciceId,
+        infos: [
+          ...(duJour ? [] : [['jours', formaterJour(date)]]),
+          ...(calendrier ? [['heures', heure]] : []),
+          ['duree', `${minutes} min`],
+          ['haltere', `${seance.exercices.length} exercice${seance.exercices.length > 1 ? 's' : ''}`]
+        ],
+        suite: duJour ? `<button type="button" class="clair" data-commencer="${seance.cle}">Commencer</button>` : ''
+      })}
       ${ratees.map(({ date: prevue, seance: ratee }) => `
         <div class="rappel">
           <span><strong>${echapper(ratee.nom)}</strong> à rattraper<span class="detail doux">Prévue ${formaterJour(prevue).toLowerCase()}</span></span>
           <button type="button" class="secondaire" data-commencer="${ratee.cle}" aria-label="Rattraper ${echapper(ratee.nom)}">Rattraper</button>
         </div>`).join('')}
+      ${bilanSemaine}
       <section class="carte">
-        <h2>${duJour ? 'Au programme' : `À venir : ${echapper(seance.nom)}`}</h2>
+        <h2>${duJour ? 'Au programme' : 'Au programme de la prochaine séance'}</h2>
         ${dessinerExercices(seance.exercices, charges)}
       </section>
       <a class="bouton secondaire large" href="#libre">Créer ma séance</a>
@@ -101,14 +119,54 @@ export async function afficherAujourdhui(contenu, { profil, programme, allerVers
   }
 }
 
-function titre(faite, duJour, seance) {
-  if (faite) return 'Séance terminée';
-  return duJour ? echapper(seance.nom) : 'Jour de repos';
+// Sept cases, du lundi au dimanche : séance faite, prévue ou repos.
+function dessinerSemaine(semaine) {
+  return `
+    <ul class="semaine" aria-label="Ma semaine">
+      ${semaine.map(({ date, aujourdhui, faites, prevue, ratee }, i) => {
+        const seance = faites[0] ?? prevue ?? ratee;
+        const statut = faites.length ? 'faite' : prevue ? 'prevue' : ratee ? 'ratee' : '';
+        const lu = { faite: 'faite', prevue: 'prévue', ratee: 'à rattraper' }[statut];
+        return `
+          <li class="cal-case ${statut} ${seance ? teinteDe(seance.cle) : ''} ${aujourdhui ? 'aujourdhui' : ''}">
+            <span class="invisible">${formaterJour(date)}, ${seance ? `${echapper(seance.nom)}, ${lu}` : 'repos'}</span>
+            <span class="cal-jour" aria-hidden="true">${JOURS[i].court}</span>
+            <span class="cal-numero" aria-hidden="true">${date.getDate()}</span>
+            ${seance ? `<span class="cal-nom" aria-hidden="true">${echapper(nomCourt(seance))}</span>` : ''}
+          </li>`;
+      }).join('')}
+    </ul>`;
+}
+
+// Anneau des séances faites, puis kilos et temps de la semaine.
+function dessinerTotaux({ seances, kilos, minutes }, but) {
+  const tour = 2 * Math.PI * 26;
+  const part = Math.min(1, seances / but) * tour;
+  return `
+    <section class="panneau totaux" aria-label="Cette semaine">
+      <div class="anneau">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="26"/>
+          ${seances ? `<circle class="fait" cx="32" cy="32" r="26" stroke-dasharray="${part} ${tour}" transform="rotate(-90 32 32)"/>` : ''}
+        </svg>
+        <strong>${seances}/${but}</strong>
+      </div>
+      <dl>
+        <div><dt>Séances cette semaine</dt><dd class="invisible">${seances} sur ${but}</dd></div>
+        <div><dt>Soulevés</dt><dd>${formaterCharge(kilos)}</dd></div>
+        <div><dt>Temps en séance</dt><dd>${formaterDuree(minutes)}</dd></div>
+      </dl>
+    </section>`;
 }
 
 function dessinerEnCours(seance) {
-  return `
-    <h1>${echapper(seance.nom)}</h1>
-    <p class="doux">Séance en cours, commencée le ${formaterDate(seance.debut)}</p>
-    <a class="bouton large" href="#seance">Reprendre</a>`;
+  return dessinerAffiche({
+    teinte: teinteDe(seance.cle),
+    niveau: 'h1',
+    surtitre: 'Séance en cours',
+    titre: seance.nom,
+    exerciceId: seance.exercices[seance.position].exerciceId,
+    infos: [['duree', `Commencée le ${formaterDate(seance.debut)}`]],
+    suite: '<a class="bouton clair" href="#seance">Reprendre</a>'
+  });
 }

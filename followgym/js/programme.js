@@ -123,12 +123,25 @@ export function creerProgramme(profil, date) {
   };
 }
 
+// Changer seulement de jours garde les exercices que l'utilisateur a modifiés.
+export function reprendreExercices(ancien, nouveau) {
+  const reglages = (programme) => programme.signature.split('|').slice(0, 4).join('|'); // lieu, niveau, objectif, durée
+  if (!ancien || reglages(ancien) !== reglages(nouveau)) return nouveau;
+  return {
+    ...nouveau,
+    seances: nouveau.seances.map((seance) => ({
+      ...seance,
+      exercices: ancien.seances.find((s) => s.cle === seance.cle)?.exercices ?? seance.exercices
+    }))
+  };
+}
+
 // Crée le programme s'il manque, ou le recrée si le profil a changé.
 export async function assurerProgramme(profil) {
   const ancien = await lire('programme', 'actuel');
   if (ancien && ancien.signature === signature(profil)) return ancien;
 
-  const programme = creerProgramme(profil, new Date());
+  const programme = reprendreExercices(ancien, creerProgramme(profil, new Date()));
   const ecritures = [{ table: 'programme', ligne: programme }];
 
   // Un nouvel objectif change le pourcentage du RM : on recalcule les charges connues.

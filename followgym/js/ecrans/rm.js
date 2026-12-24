@@ -1,11 +1,11 @@
-// Écran « Mes RM » : une charge et des répétitions réussies pour chaque exercice.
+// Écran « Mes RM » : une tuile par exercice, à renseigner une par une.
 
-import { ecrirePlusieurs, toutLire } from '../db.js';
-import { MATERIELS } from '../exercices.js';
+import { ecrire, supprimer, toutLire } from '../db.js';
+import { MATERIELS, imageDe } from '../exercices.js';
 import { lireNombre } from '../profil.js';
 import { MAX_REPETITIONS_RM, chargeDepart, estimerRM } from '../calculs.js';
 import { exercicesACharger } from '../programme.js';
-import { formaterCharge } from '../interface.js';
+import { bref, formaterCharge } from '../interface.js';
 
 const CHARGE_MAX = 500;
 
@@ -30,132 +30,145 @@ export function lireEssai(saisieCharge, saisieRepetitions) {
   return { charge, repetitions, rm };
 }
 
-export async function afficherRM(contenu, { profil, programme, allerVers }) {
+export async function afficherRM(contenu, { profil, programme, rafraichir }) {
   const exercices = exercicesACharger(programme);
   if (exercices.length === 0) {
     contenu.innerHTML = `
+      <a class="retour" href="#programme">‹ Programme</a>
       <h1>Mes RM</h1>
       <section class="carte">
         <h2>Pas besoin de RM à la maison</h2>
         <p class="doux">Ton programme n'utilise que le poids du corps.</p>
-        <a class="bouton" href="#programme">Voir mon programme</a>
       </section>`;
     return;
   }
 
   const connus = new Map((await toutLire()).progression.map((ligne) => [ligne.exerciceId, ligne]));
-  const principaux = exercices.filter((e) => e.principal);
-  const autres = exercices.filter((e) => !e.principal);
+  const faits = exercices.filter((e) => connus.has(e.id)).length;
+  const groupe = (titre, liste) => (liste.length ? `
+    <h2>${titre}</h2>
+    <div class="grille-tuiles deux">${liste.map((e) => dessinerTuile(e, connus.get(e.id))).join('')}</div>` : '');
 
   contenu.innerHTML = `
+    <a class="retour" href="#programme">‹ Programme</a>
     <h1>Mes RM</h1>
-    <p>Entre une charge déjà soulevée et le nombre de répétitions réussies. FollowGym estime ton maximum.</p>
-    <p class="doux">Laisse vide ce que tu ne connais pas : la première séance trouvera ta charge. Ne tente pas de record juste pour remplir cette page.</p>
-    <form novalidate>
-      ${principaux.map((e) => dessinerExercice(e, connus.get(e.id))).join('')}
-      ${autres.length === 0 ? '' : `
-        <details ${autres.some((e) => connus.has(e.id)) ? 'open' : ''}>
-          <summary>Autres exercices (facultatif)</summary>
-          ${autres.map((e) => dessinerExercice(e, connus.get(e.id))).join('')}
-        </details>`}
-      <p id="erreur-generale" class="erreur" role="alert"></p>
-      <div class="actions">
-        <button type="button" class="secondaire" id="passer">${connus.size ? 'Annuler' : 'Je ne sais pas'}</button>
-        <button type="submit">Enregistrer</button>
-      </div>
-    </form>
+    <progress class="avancee" value="${faits}" max="${exercices.length}" aria-label="${faits} exercices renseignés sur ${exercices.length}"></progress>
+    <p>Touche un exercice et entre une charge déjà soulevée. FollowGym estime ton maximum.</p>
+    <p class="doux">C'est facultatif : sinon, la première séance trouvera ta charge. Ne tente pas de record juste pour remplir cette page.</p>
+    ${groupe('Exercices principaux', exercices.filter((e) => e.principal))}
+    ${groupe('Autres exercices', exercices.filter((e) => !e.principal))}
+    <a class="bouton large" href="#programme">Voir mon programme</a>
   `;
 
-  const formulaire = contenu.querySelector('form');
-  const champ = (exercice, nom) => formulaire.elements[`${nom}-${exercice.id}`];
-  const lireLigne = (e) => lireEssai(champ(e, 'charge').value, champ(e, 'repetitions').value);
-
-  // Affiche l'estimation pendant la saisie, sans signaler d'erreur trop tôt.
-  function afficherResultat(exercice, montrerErreur) {
-    const essai = lireLigne(exercice);
-    const erreur = montrerErreur && essai.erreur ? essai.erreur : '';
-    for (const nom of ['charge', 'repetitions']) {
-      champ(exercice, nom).setAttribute('aria-invalid', String(Boolean(erreur) && essai.champ === nom));
-    }
-    contenu.querySelector(`#erreur-${exercice.id}`).textContent = erreur;
-    contenu.querySelector(`#resultat-${exercice.id}`).textContent = essai.rm
-      ? `RM estimé : ${formaterCharge(Math.round(essai.rm))}. Charge de départ : ${formaterCharge(chargeDepart(essai.rm, profil.objectif, exercice))}.`
-      : '';
-    return essai;
+  for (const tuile of contenu.querySelectorAll('[data-rm]')) {
+    tuile.addEventListener('click', async () => {
+      const exercice = exercices.find((e) => e.id === tuile.dataset.rm);
+      if (!await reglerRM(exercice, connus.get(exercice.id), profil)) return;
+      await rafraichir();
+      document.querySelector(`[data-rm="${exercice.id}"]`)?.focus({ preventScroll: true });
+      bref(`${exercice.nom} : c'est enregistré`);
+    });
   }
+}
 
-  for (const exercice of exercices) {
-    for (const nom of ['charge', 'repetitions']) {
-      champ(exercice, nom).addEventListener('input', () => afficherResultat(exercice, false));
+function dessinerTuile({ id, nom, materiel }, connu) {
+  return `
+    <button type="button" class="tuile tuile-image ${connu ? 'remplie' : ''}" data-rm="${id}">
+      <img src="${imageDe(id)}" alt="" width="960" height="480" loading="lazy" decoding="async">
+      <strong>${nom}</strong>
+      <span class="tuile-nom">${MATERIELS[materiel].libelle}</span>
+      <span class="badge">${connu ? `RM ${formaterCharge(Math.round(connu.rm))}` : 'À renseigner'}</span>
+    </button>`;
+}
+
+// Fenêtre d'un seul exercice. Renvoie true si quelque chose a été enregistré.
+function reglerRM(exercice, connu, profil) {
+  const { id, nom, materiel } = exercice;
+  const valeur = (nombre) => (nombre === undefined ? '' : String(nombre).replace('.', ','));
+
+  return new Promise((resoudre) => {
+    const dialogue = document.createElement('dialog');
+    dialogue.setAttribute('aria-labelledby', 'rm-titre');
+    dialogue.innerHTML = `
+      <form novalidate>
+        <h2 id="rm-titre">${nom} <span class="doux">· ${MATERIELS[materiel].libelle}</span></h2>
+        <div class="duo">
+          <div class="champ">
+            <label for="charge">${materiel === 'halteres' ? 'Kg par haltère' : 'Charge (kg)'}</label>
+            <input id="charge" type="text" inputmode="decimal" autocomplete="off" maxlength="6"
+              value="${valeur(connu?.essaiCharge)}" aria-describedby="erreur-rm resultat-rm">
+          </div>
+          <div class="champ">
+            <label for="repetitions">Répétitions</label>
+            <input id="repetitions" type="text" inputmode="numeric" autocomplete="off" maxlength="3"
+              value="${valeur(connu?.essaiRepetitions)}" aria-describedby="erreur-rm resultat-rm">
+          </div>
+        </div>
+        <p class="erreur" id="erreur-rm" role="alert"></p>
+        <p class="resultat" id="resultat-rm" role="status"></p>
+        <div class="actions">
+          <button type="button" class="secondaire" id="annuler-rm">Annuler</button>
+          <button type="submit">Enregistrer</button>
+        </div>
+        ${connu ? '<button type="button" class="lien" id="oublier-rm">Oublier cette charge</button>' : ''}
+      </form>`;
+    const champ = (nomChamp) => dialogue.querySelector(`#${nomChamp}`);
+
+    // Affiche l'estimation pendant la saisie, sans signaler d'erreur trop tôt.
+    function afficherResultat(montrerErreur) {
+      const essai = lireEssai(champ('charge').value, champ('repetitions').value);
+      const erreur = montrerErreur && essai.erreur ? essai.erreur : '';
+      for (const nomChamp of ['charge', 'repetitions']) {
+        champ(nomChamp).setAttribute('aria-invalid', String(Boolean(erreur) && essai.champ === nomChamp));
+      }
+      champ('erreur-rm').textContent = erreur;
+      champ('resultat-rm').textContent = essai.rm
+        ? `RM estimé : ${formaterCharge(Math.round(essai.rm))}. Charge de départ : ${formaterCharge(chargeDepart(essai.rm, profil.objectif, exercice))}.`
+        : '';
+      return essai;
     }
-    afficherResultat(exercice, false);
-  }
 
-  contenu.querySelector('#passer').addEventListener('click', () => allerVers('programme'));
-
-  formulaire.addEventListener('submit', async (evenement) => {
-    evenement.preventDefault();
-    const essais = exercices.map((exercice) => ({ exercice, essai: afficherResultat(exercice, true) }));
-    const faux = essais.find(({ essai }) => essai.erreur);
-    if (faux) {
-      const premier = champ(faux.exercice, faux.essai.champ);
-      premier.closest('details')?.setAttribute('open', '');
-      premier.focus();
-      return;
-    }
-
-    const ecritures = [];
-    for (const { exercice, essai } of essais) {
-      const ancien = connus.get(exercice.id);
-      if (essai.vide) {
-        if (ancien) ecritures.push({ table: 'progression', supprimer: exercice.id });
-      } else if (!ancien || ancien.essaiCharge !== essai.charge || ancien.essaiRepetitions !== essai.repetitions) {
-        // Une ligne inchangée est ignorée, pour ne pas perdre la progression en cours.
-        ecritures.push({
-          table: 'progression',
-          ligne: {
-            exerciceId: exercice.id,
-            essaiCharge: essai.charge,
-            essaiRepetitions: essai.repetitions,
-            rm: Math.round(essai.rm * 10) / 10,
-            charge: chargeDepart(essai.rm, profil.objectif, exercice),
-            reussites: 0,
-            echecs: 0
-          }
-        });
+    async function enregistrer(action) {
+      try {
+        await action();
+        dialogue.close('oui');
+      } catch (erreur) {
+        console.error(erreur);
+        champ('erreur-rm').textContent = 'L\'enregistrement a échoué. Ta saisie est toujours affichée : réessaie.';
       }
     }
 
-    try {
-      if (ecritures.length) await ecrirePlusieurs(ecritures);
-      allerVers('programme');
-    } catch (erreur) {
-      console.error(erreur);
-      contenu.querySelector('#erreur-generale').textContent =
-        'Tes RM n\'ont pas pu être enregistrés. Ta saisie est toujours affichée : réessaie.';
-    }
+    dialogue.addEventListener('input', () => afficherResultat(false));
+    dialogue.querySelector('form').addEventListener('submit', (evenement) => {
+      evenement.preventDefault();
+      const essai = afficherResultat(true);
+      if (essai.erreur) {
+        champ(essai.champ).focus();
+        return;
+      }
+      // Rien de nouveau : on ne perd pas la progression en cours.
+      if (essai.vide || (connu?.essaiCharge === essai.charge && connu.essaiRepetitions === essai.repetitions)) {
+        dialogue.close();
+        return;
+      }
+      enregistrer(() => ecrire('progression', {
+        exerciceId: id,
+        essaiCharge: essai.charge,
+        essaiRepetitions: essai.repetitions,
+        rm: Math.round(essai.rm * 10) / 10,
+        charge: chargeDepart(essai.rm, profil.objectif, exercice),
+        reussites: 0,
+        echecs: 0
+      }));
+    });
+    champ('annuler-rm').addEventListener('click', () => dialogue.close());
+    champ('oublier-rm')?.addEventListener('click', () => enregistrer(() => supprimer('progression', id)));
+    dialogue.addEventListener('close', () => {
+      dialogue.remove();
+      resoudre(dialogue.returnValue === 'oui');
+    });
+    document.body.append(dialogue);
+    dialogue.showModal();
+    afficherResultat(false);
   });
-}
-
-function dessinerExercice(exercice, connu) {
-  const { id, nom, materiel } = exercice;
-  const valeur = (nombre) => (nombre === undefined ? '' : String(nombre).replace('.', ','));
-  return `
-    <fieldset class="carte essai">
-      <legend>${nom} <span class="doux">· ${MATERIELS[materiel].libelle}</span></legend>
-      <div class="duo">
-        <div class="champ">
-          <label for="charge-${id}">${materiel === 'halteres' ? 'Kg par haltère' : 'Charge (kg)'}</label>
-          <input id="charge-${id}" name="charge-${id}" type="text" inputmode="decimal" autocomplete="off"
-            maxlength="6" value="${valeur(connu?.essaiCharge)}" aria-describedby="erreur-${id} resultat-${id}">
-        </div>
-        <div class="champ">
-          <label for="repetitions-${id}">Répétitions</label>
-          <input id="repetitions-${id}" name="repetitions-${id}" type="text" inputmode="numeric" autocomplete="off"
-            maxlength="3" value="${valeur(connu?.essaiRepetitions)}" aria-describedby="erreur-${id} resultat-${id}">
-        </div>
-      </div>
-      <p class="erreur" id="erreur-${id}"></p>
-      <p class="resultat" id="resultat-${id}" role="status"></p>
-    </fieldset>`;
 }

@@ -27,15 +27,19 @@ const ECRANS = {
 const contenu = document.getElementById('contenu');
 const barreOnglets = document.querySelector('.onglets');
 let affichage = 0; // numéro du dernier affichage demandé
+let options = {};  // précisions données à l'écran suivant, par exemple la séance à ouvrir
 
 // Le nom de l'écran est lu dans l'adresse, par exemple « #programme ».
 function ecranDemande() {
   const nom = location.hash.slice(1);
-  return nom.startsWith('profil') || Object.hasOwn(ECRANS, nom) ? nom : 'aujourdhui';
+  return Object.hasOwn(ECRANS, nom) ? nom : 'aujourdhui';
 }
 
-async function afficherEcran({ lireTitre = false } = {}) {
+// « surPlace » redessine l'écran après un changement, sans bouger la page.
+async function afficherEcran({ lireTitre = false, surPlace = false } = {}) {
   const numero = ++affichage;
+  const precisions = options;
+  options = {};
   const page = document.createElement('div');
 
   try {
@@ -43,35 +47,38 @@ async function afficherEcran({ lireTitre = false } = {}) {
     if (numero !== affichage) return; // un autre écran a été demandé entre-temps
 
     const nom = ecranDemande();
-    const formulaire = !profil || nom.startsWith('profil');
+    const formulaire = !profil;
     barreOnglets.hidden = formulaire || nom === 'seance';
     for (const lien of document.querySelectorAll('[data-onglet]')) {
       const actif = { rm: 'programme', calendrier: 'programme', libre: 'aujourdhui' }[nom] ?? nom; // écran d'origine
       if (lien.dataset.onglet === actif) lien.setAttribute('aria-current', 'page');
       else lien.removeAttribute('aria-current');
     }
-    contenu.replaceChildren(page);
-    window.scrollTo(0, 0);
+    if (!surPlace) {
+      contenu.replaceChildren(page);
+      window.scrollTo(0, 0);
+    }
 
     if (formulaire) {
       await afficherDemarrage(page, {
-        profil,
-        etape: nom === 'profil-jours' && profil ? 2 : 0, // ouvre directement le choix des jours
-        // « nouveau » est le profil enregistré, ou rien après une annulation ou un import.
-        terminer: (nouveau) => {
-          if (nom === 'profil-jours' && profil) allerVers('programme');
-          else if (profil) allerVers('reglages');
-          else allerVers(nouveau?.lieu === 'salle' ? 'rm' : 'aujourdhui');
-        }
+        // « nouveau » est le profil enregistré, ou rien après un import.
+        terminer: (nouveau) => allerVers(nouveau?.lieu === 'salle' ? 'rm' : 'aujourdhui')
       });
     } else {
       const programme = await assurerProgramme(profil);
       await ECRANS[nom](page, {
         profil,
         programme,
+        ...precisions,
         allerVers,
+        rafraichir: () => afficherEcran({ surPlace: true }),
         recharger: () => allerVers('aujourdhui')
       });
+      if (surPlace && numero === affichage) {
+        const defilement = window.scrollY;
+        contenu.replaceChildren(page);
+        window.scrollTo(0, defilement);
+      }
     }
   } catch (erreur) {
     console.error(erreur);
@@ -87,7 +94,8 @@ async function afficherEcran({ lireTitre = false } = {}) {
   }
 }
 
-function allerVers(nom) {
+function allerVers(nom, precisions = {}) {
+  options = precisions;
   if (location.hash === `#${nom}`) afficherEcran({ lireTitre: true });
   else location.hash = nom; // déclenche « hashchange »
 }

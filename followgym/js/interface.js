@@ -1,5 +1,6 @@
 // Petits outils d'affichage partagés par les écrans.
 
+import { icone } from './icones.js';
 import { EXERCICES, MATERIELS, avecCharge, imageDe } from './exercices.js';
 
 // Rend un texte sans danger dans du HTML.
@@ -45,16 +46,48 @@ export function formaterRepos(secondes) {
   return reste ? `${minutes} min ${reste}` : `${minutes} min`;
 }
 
+// 424 devient « 7 h 04 ».
+export function formaterDuree(minutes) {
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
+}
+
 // Petite image d'un exercice : seule la position d'arrivée est visible.
 export function vignette(id) {
   return `<img class="vignette" src="${imageDe(id)}" alt="" width="112" height="56" loading="lazy" decoding="async">`;
+}
+
+// Confirmation courte en bas de l'écran, qui disparaît seule.
+export function bref(texte) {
+  document.querySelector('.bref')?.remove();
+  const zone = document.createElement('p');
+  zone.className = 'bref';
+  zone.setAttribute('role', 'status');
+  document.body.append(zone);
+  zone.textContent = texte;
+  setTimeout(() => zone.remove(), 2500);
+}
+
+// Grande carte de couleur : une séance, avec l'image d'un de ses exercices.
+// « infos » contient des paires [icône, texte], « suite » le HTML des boutons.
+export function dessinerAffiche({ teinte, surtitre, titre, exerciceId, infos = [], suite = '', niveau = 'h2' }) {
+  return `
+    <section class="affiche ${teinte}">
+      ${exerciceId ? `<img src="${imageDe(exerciceId)}" alt="" width="960" height="480">` : ''}
+      <div class="affiche-texte">
+        ${surtitre ? `<p class="surtitre">${echapper(surtitre)}</p>` : ''}
+        <${niveau}>${echapper(titre)}</${niveau}>
+        ${infos.length ? `<ul class="puces">${infos.map(([nom, texte]) => `<li>${icone(nom)}${echapper(texte)}</li>`).join('')}</ul>` : ''}
+      </div>
+      ${suite}
+    </section>`;
 }
 
 // Liste des exercices d'une séance. « charges » associe un exercice à sa charge.
 // « remplacable » ajoute les outils de modification, avec la clé de la séance.
 export function dessinerExercices(exercices, charges, remplacable = null) {
   return `
-    <ul class="exercices">
+    <ul class="exercices tuiles">
       ${exercices.map((e) => {
         const exercice = EXERCICES.get(e.exerciceId);
         const connue = charges.get(e.exerciceId);

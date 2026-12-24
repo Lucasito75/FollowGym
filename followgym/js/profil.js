@@ -125,12 +125,3 @@ export function libelle(champ, valeur) {
   const option = CHOIX[champ].find((o) => o.valeur === valeur);
   return option ? option.libelle : '';
 }
-
-// En PPL, ajoute la séance de chaque jour : « Lundi (Push), Mercredi (Pull) ».
-export function libelleJours({ jours, typeProgramme, typesParJour }) {
-  const types = typeProgramme === 'ppl' ? completerTypes(jours, typesParJour) : {};
-  return JOURS.filter((j) => jours.includes(j.valeur)).map((j) => {
-    const type = TYPES_PPL.find((t) => t.valeur === types[j.valeur]);
-    return type ? `${j.libelle} (${type.nom})` : j.libelle;
-  }).join(', ');
-}

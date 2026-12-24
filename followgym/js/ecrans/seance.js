@@ -1,9 +1,11 @@
 // Écran « Séance en cours » : un bloc par exercice, à faire dans l'ordre voulu, puis le résumé.
 
+import { teinteDe } from '../agenda.js';
 import { ecrireReglage, lireReglage, lireSeries, toutLire } from '../db.js';
 import { EXERCICES, MATERIELS, MUSCLES, avecCharge, imageDe } from '../exercices.js';
 import { PAS_REPOS, changerRepos } from '../calculs.js';
 import { MINUTES_ECHAUFFEMENT, echauffement } from '../echauffement.js';
+import { icone } from '../icones.js';
 import { lireNombre } from '../profil.js';
 import { chargeSuivante, cranDe } from '../progression.js';
 import {
@@ -103,6 +105,7 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
     contenu.innerHTML = `
       <p class="date">${finis} exercice${finis > 1 ? 's' : ''} terminé${finis > 1 ? 's' : ''} sur ${seance.exercices.length}</p>
       <h1 tabindex="-1">${echapper(seance.nom)}</h1>
+      <progress class="avancee" value="${finis}" max="${seance.exercices.length}" aria-hidden="true"></progress>
       <p class="doux">Touche un exercice pour l'ouvrir. Tu peux les faire dans l'ordre que tu veux.</p>
       ${alerte === null && ['demander', 'autorise'].includes(etatNotifications()) ? `
         <div class="rappel">
@@ -546,8 +549,13 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
 
   function dessinerResume(terminee) {
     contenu.innerHTML = `
-      <p class="date">${echapper(terminee.nom)}</p>
-      <h1 tabindex="-1">Séance terminée</h1>
+      <section class="affiche fin ${teinteDe(terminee.cle)}">
+        <div class="affiche-texte">
+          <p class="surtitre">${echapper(terminee.nom)}</p>
+          <h1 tabindex="-1">Séance terminée</h1>
+        </div>
+        <span class="grand-signe" aria-hidden="true">${icone('coche')}</span>
+      </section>
       <section class="carte">
         <h2>Bilan <span class="doux">· ${series.length} série${series.length > 1 ? 's' : ''}</span></h2>
         ${dessinerBilan(calculerBilan(terminee, series, profil))}
