@@ -15,6 +15,8 @@
 [hidden] { display: none !important; }
 
 html {
+  /* Un double appui ne zoome plus. Le zoom à deux doigts reste possible. */
+  touch-action: manipulation;
   font: 17px/1.4 system-ui, sans-serif;
   /* Sur iPhone, cette ligne suit la taille de texte choisie dans iOS. */
   font: -apple-system-body;
@@ -104,6 +106,7 @@ button, .bouton {
   cursor: pointer;
 }
 button.secondaire, .bouton.secondaire { background: var(--gris); color: var(--texte); }
+button:disabled { opacity: 0.4; cursor: default; }
 button.lien { width: 100%; background: none; color: var(--rouge); }
 
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.25rem 0; }
@@ -234,7 +237,7 @@ select {
 .action-augmenter, .action-trouver, .action-variante { color: var(--rouge); font-weight: 600; }
 .action-garder, .action-baisser { font-weight: 600; }
 .case { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; margin-bottom: 0.75rem; }
-.case input { width: 1.3rem; height: 1.3rem; accent-color: var(--rouge); }
+.case input { flex: none; width: 1.3rem; height: 1.3rem; accent-color: var(--rouge); }
 details[open] > summary { margin-bottom: 0.5rem; }
 
 /* Lignes « nom à gauche, valeur à droite ». */
@@ -297,6 +300,22 @@ figcaption { font-size: 0.9em; text-align: center; }
 .barre-libre .actions { margin: 0; }
 .barre-libre .actions > * { flex-basis: 6rem; }
 .barre-libre .erreur { margin: 0 0 0.5rem; }
+
+.rappel .duo-boutons { display: flex; flex: 1 1 100%; gap: 0.5rem; }
+.rappel .duo-boutons > * { flex: 1; }
+
+/* Bilan de fin de séance. */
+.bilan { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr)); gap: 0.5rem; margin: 0 0 0.75rem; }
+.bilan div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 0.75rem 0.4rem; border-radius: 0.9rem; background: var(--gris); text-align: center; }
+.bilan dt { color: var(--texte-doux); font-size: 0.85em; }
+.bilan dd { margin: 0; font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Modification d'une séance du programme. */
+.outils-exercice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; padding-top: 0.4rem; }
+.outils-exercice .compteur { flex: 1 0 100%; align-items: center; }
+.outils-exercice output { min-width: 5rem; text-align: center; font-weight: 600; }
+.outils-exercice .lien { width: auto; padding: 0.25rem 0; }
+.reglage-repos + .reglage-repos { padding-top: 0; border-top: 0; }
 
 /* Graphique. */
 .legende { margin: 0 0 0.75rem; padding: 0; list-style: none; }
@@ -364,3 +383,6 @@ a:focus-visible, button:focus-visible {
   outline: 3px solid var(--rouge);
   outline-offset: -3px;
 }
+
+/* iOS zoome sur un champ dont le texte fait moins de 16 px. */
+input, select { font-size: max(16px, 1em) !important; }

@@ -9,7 +9,10 @@ import { arrondirCharge, changerRepos, chargeDepart, dureeEstimee, reposEffectif
 import { EXERCICES, GROUPES, avecCharge, groupeDe } from '../js/exercices.js';
 import { avancerProgramme, creerProgramme, prochainesSeances, remplacerDansProgramme, seancesRatees } from '../js/programme.js';
 import { chargeSuivante, decider, objectifDuJour, variante } from '../js/progression.js';
-import { calculerDecisions, lignesModifiables } from '../js/seance.js';
+import { calculerBilan, depenseRepos, kilosDe, metDe } from '../js/bilan.js';
+import { creerPiste } from '../js/son.js';
+import { exercicesAjoutables } from '../js/ecrans/ajouter.js';
+import { calculerDecisions, lignesModifiables, positionApresSuppression } from '../js/seance.js';
 import { seanceLibreCorrecte } from '../js/libre.js';
 import { alternatives } from '../js/ecrans/remplacer.js';
 import { lireSerie } from '../js/ecrans/seance.js';
@@ -447,6 +450,46 @@ test('Chaque exercice a un groupe, le même que dans le programme PPL', () => {
       if (faux) throw new Error(`${faux.exerciceId} dans ${cle}`);
     }
   }
+});
+
+// ---------- Bilan, ajout, suppression et piste sonore ----------
+
+test('Les kilos comptent les deux haltères, sauf derrière la nuque', () => {
+  const kilos = (exerciceId, chargeRealisee) => kilosDe({ exerciceId, chargeRealisee, repetitionsRealisees: 10 });
+  egal([kilos('squat_barre', 60), kilos('curl_halteres', 12), kilos('extension_nuque', 12), kilos('pompes', null)],
+    [600, 240, 120, 0]);
+});
+test('La dépense au repos suit le poids, la taille et l\'âge', () => {
+  egal(depenseRepos({ poids: 75, taille: 178, age: 25 }), 1659.5);
+});
+test('L\'intensité dépend de l\'exercice', () => {
+  egal([metDe(exo('squat_barre'), { repetitionsMax: 12 }), metDe(exo('squat_barre'), { repetitionsMax: 6 }),
+    metDe(exo('curl_poulie'), { repetitionsMax: 12 }), metDe(exo('pompes'), { repetitionsMax: 12 })], [5, 6, 3.5, 3]);
+});
+test('Le bilan additionne kilos, durée et calories, et ignore les longues pauses', () => {
+  const a = (minutes) => new Date(DATE.getTime() + minutes * 60000).toISOString();
+  const serie = (minutes, exerciceId, chargeRealisee) => ({ exerciceId, chargeRealisee, repetitionsRealisees: 10, valideeLe: a(minutes) });
+  const seance = { debut: a(0), fin: a(22), exercices: [], morpho: { poids: 75, taille: 178, age: 25 } };
+  const series = [serie(10, 'squat_barre', 60), serie(13, 'squat_barre', 60), serie(20, 'pompes', null)];
+  // 10 min à 3,5 MET, 3 min à 5 MET et 7 min à 3 MET, pour 1 659,5 kcal par jour.
+  egal(calculerBilan(seance, series, null),
+    { kilos: 1200, minutes: 22, kcal: 82, series: 3, repetitions: 30, repetitionsCorps: 10 });
+  const pause = calculerBilan({ ...seance, fin: a(602) }, [series[0], serie(600, 'squat_barre', 60)], null);
+  egal(pause.minutes, 27); // 10 min, 15 min au lieu de 590, puis 2 min
+});
+test('Après une suppression, le bloc ouvert reste le bon', () => {
+  egal([positionApresSuppression(2, 0, 4), positionApresSuppression(1, 1, 4), positionApresSuppression(3, 3, 4), positionApresSuppression(0, 2, 4)],
+    [1, 1, 2, 0]);
+});
+test('L\'ajout propose le bon groupe, sans doublon ni charge à la maison', () => {
+  const salle = exercicesAjoutables('jambes', ['squat_barre'], 'salle');
+  egal(salle.length > 5 && salle.every((e) => groupeDe(e) === 'jambes' && e.id !== 'squat_barre'), true);
+  egal(exercicesAjoutables('poussee', [], 'maison').some(avecCharge), false);
+});
+test('La piste contient le silence demandé, puis la voix', () => {
+  const vue = new DataView(creerPiste(2, new Float32Array([0.5, -2]), 100));
+  egal([vue.byteLength, vue.getUint32(40, true), vue.getInt16(44 + 398, true), vue.getInt16(44 + 400, true), vue.getInt16(44 + 402, true)],
+    [448, 404, 0, 16383, -32767]);
 });
 
 // ---------- Lancement ----------

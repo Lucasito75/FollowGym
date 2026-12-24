@@ -3,6 +3,7 @@
 import { ecrireReglage, lireReglage, toutEffacer, toutLire, toutRemplacer } from '../db.js';
 import { libelle, libelleJours } from '../profil.js';
 import { creerCsv, creerSauvegarde, enregistrerFichier, verifierSauvegarde } from '../sauvegarde.js';
+import { demanderNotifications, etatNotifications, garderAlerte, lireAlerte } from '../notification.js';
 import { essayerSon } from '../son.js';
 import { confirmer, dateLocale, echapper, formaterDate, formaterRepos } from '../interface.js';
 
@@ -38,6 +39,7 @@ function texteDernierExport(date) {
 export async function afficherReglages(contenu, { profil, recharger }) {
   const repos = (await lireReglage('repos')) || {};
   const dernierExport = await lireReglage('dernierExport');
+  const alerte = (await lireAlerte()) ?? { actif: false, verrouille: false };
 
   contenu.innerHTML = `
     <h1>Réglages</h1>
@@ -67,7 +69,12 @@ export async function afficherReglages(contenu, { profil, recharger }) {
       </label>
       <p class="doux">Ce choix s'applique à tous les exercices. Tu peux ensuite l'ajuster exercice par exercice pendant la séance.</p>
       <button type="button" class="secondaire" id="ecouter">Écouter le son de fin de repos</button>
-      <p class="doux">Sur iPhone, garde l'app ouverte à l'écran et le mode silencieux désactivé pour l'entendre.</p>
+      <p class="doux">Sur iPhone, garde le mode silencieux désactivé pour l'entendre.</p>
+      <label class="case"><input type="checkbox" id="alerte-actif" ${alerte.actif && etatNotifications() === 'autorise' ? 'checked' : ''}>
+        <span>Notification à la fin du repos</span></label>
+      <label class="case"><input type="checkbox" id="alerte-verrouille" ${alerte.verrouille ? 'checked' : ''}>
+        <span>Continuer quand l'écran est verrouillé (à l'essai)
+          <span class="detail doux">Coupe ta musique pendant chaque repos : l'iPhone ne laisse l'app active que si elle joue un son.</span></span></label>
       <p id="message-repos" role="status"></p>
     </section>
     <section class="carte">
@@ -120,6 +127,28 @@ export async function afficherReglages(contenu, { profil, recharger }) {
       }
     });
   }
+
+  const caseActif = contenu.querySelector('#alerte-actif');
+  const caseVerrouille = contenu.querySelector('#alerte-verrouille');
+  async function changerAlerte() {
+    const zone = contenu.querySelector('#message-repos');
+    zone.className = 'erreur';
+    zone.textContent = '';
+    try {
+      if (caseActif.checked && !await demanderNotifications()) {
+        caseActif.checked = false;
+        zone.textContent = etatNotifications() === 'absent'
+          ? 'Les notifications demandent iOS 16.4 ou plus, et FollowGym ouvert depuis l\'écran d\'accueil.'
+          : 'Les notifications sont refusées. Autorise FollowGym dans les réglages de l\'iPhone, rubrique Notifications.';
+      }
+      await garderAlerte({ actif: caseActif.checked, verrouille: caseVerrouille.checked });
+    } catch (erreur) {
+      console.error(erreur);
+      zone.textContent = 'Ce choix n\'a pas pu être enregistré. Réessaie.';
+    }
+  }
+  caseActif.addEventListener('change', changerAlerte);
+  caseVerrouille.addEventListener('change', changerAlerte);
 
   contenu.querySelector('#ecouter').addEventListener('click', async () => {
     const zone = contenu.querySelector('#message-repos');

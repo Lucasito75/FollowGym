@@ -7,17 +7,24 @@ import { MINUTES_ECHAUFFEMENT, echauffement } from '../echauffement.js';
 import { lireNombre } from '../profil.js';
 import { chargeSuivante, cranDe } from '../progression.js';
 import {
-  SEANCE_LIBRE, abandonnerSeance, changerReposExercice, enregistrerEtat, enregistrerSerie, remplacerExercice, seanceEnCours, terminerSeance
+  LIMITES_SERIES, SEANCE_LIBRE, abandonnerSeance, ajouterExercice, changerReposExercice, changerSeries, enregistrerEtat, enregistrerSerie, remplacerExercice, seanceEnCours,
+  supprimerExercice, terminerSeance
 } from '../seance.js';
-import { jouerFinRepos, preparerSon } from '../son.js';
+import { calculerBilan } from '../bilan.js';
+import {
+  demanderNotifications, effacerNotification, etatNotifications, garderAlerte, lireAlerte, notifierFinRepos
+} from '../notification.js';
+import { arreterPiste, jouerFinRepos, lancerPiste, pisteEnCours, preparerPiste, preparerSon } from '../son.js';
+import { MAX_EXERCICES_SEANCE, choisirExercice } from './ajouter.js';
 import { alternatives, choisirAlternative } from './remplacer.js';
 import {
-  confirmer, dessinerDecisions, dessinerExercices, echapper, formaterCharge, formaterChrono, formaterRepos, vignette
+  confirmer, dessinerBilan, dessinerDecisions, dessinerExercices, echapper, formaterCharge, formaterChrono, formaterRepos, vignette
 } from '../interface.js';
 
 const CRANS = [0.5, 1, 1.25, 2, 2.5, 5, 7, 10];
 const CHARGE_MAX = 500;
 const REPETITIONS_MAX = 100;
+const RETARD_MAX = 10000; // au-delà, une notification de fin de repos n'aide plus
 
 // Contrôle une série. Renvoie { charge, repetitions } ou { champ, erreur }.
 export function lireSerie(exercice, saisieCharge, saisieRepetitions) {
@@ -43,6 +50,8 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
   }
   let series = await lireSeries(seance.id);
   const crans = (await lireReglage('crans')) || {};
+  let alerte = await lireAlerte();
+  if (alerte?.verrouille) preparerPiste().catch((erreur) => console.error(erreur));
   let modifiee = null; // numéro de la série en cours de correction
   let ouvert = true;   // le bloc de seance.position est déplié
   let occupe = false;  // évite un double appui pendant un enregistrement
@@ -95,9 +104,18 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
       <p class="date">${finis} exercice${finis > 1 ? 's' : ''} terminé${finis > 1 ? 's' : ''} sur ${seance.exercices.length}</p>
       <h1 tabindex="-1">${echapper(seance.nom)}</h1>
       <p class="doux">Touche un exercice pour l'ouvrir. Tu peux les faire dans l'ordre que tu veux.</p>
+      ${alerte === null && ['demander', 'autorise'].includes(etatNotifications()) ? `
+        <div class="rappel">
+          <span>Recevoir une notification à la fin du repos ?</span>
+          <div class="duo-boutons">
+            <button type="button" class="secondaire" data-action="alerte" data-actif="non">Non</button>
+            <button type="button" data-action="alerte" data-actif="oui">Activer</button>
+          </div>
+        </div>` : ''}
       <ol class="blocs">
         ${seance.exercices.map((prescription, i) => dessinerBloc(prescription, i, toutFini)).join('')}
       </ol>
+      <button type="button" class="secondaire large" data-action="ajouter">Ajouter un exercice</button>
       <p id="erreur-generale" class="erreur" role="alert"></p>
       <div class="actions">
         <button type="button" class="${toutFini ? '' : 'secondaire'}" data-action="terminer">Terminer la séance</button>
@@ -157,6 +175,14 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
         ${suivant ? `<button type="button" class="large" data-action="suivant">Suivant : ${suivant.nom}</button>` : ''}
         ${dessinerVariante(prescription, faites)}
         <div class="reglage-repos">
+          <span id="libelle-series">Nombre de séries</span>
+          <div class="compteur" role="group" aria-labelledby="libelle-series">
+            <button type="button" class="secondaire" data-action="series" data-ecart="-1" aria-label="Une série de moins" ${prescription.series <= Math.max(LIMITES_SERIES[0], faites.length) ? 'disabled' : ''}>−</button>
+            <output>${prescription.series}</output>
+            <button type="button" class="secondaire" data-action="series" data-ecart="1" aria-label="Une série de plus" ${prescription.series >= LIMITES_SERIES[1] ? 'disabled' : ''}>+</button>
+          </div>
+        </div>
+        <div class="reglage-repos">
           <span id="libelle-repos">Repos entre les séries</span>
           <div class="compteur" role="group" aria-labelledby="libelle-repos">
             <button type="button" class="secondaire" data-action="repos" data-ecart="${-PAS_REPOS}" aria-label="Moins de repos">−</button>
@@ -171,6 +197,7 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
                 <option value="${c}" ${c === cranDe(exercice, crans) ? 'selected' : ''}>${formaterCharge(c)}</option>`).join('')}
             </select>
           </label>` : ''}
+        ${seance.exercices.length > 1 ? '<button type="button" class="lien gauche" data-action="supprimer">Supprimer cet exercice</button>' : ''}
       </div>`;
   }
 
@@ -262,16 +289,41 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
     }
     barre.hidden = true;
     if (seance.finRepos) {
+      const retard = Date.now() - seance.finRepos;
       seance.finRepos = null;
       enregistrerEtat(seance).catch(() => {});
       contenu.querySelector('#annonce').textContent = 'Repos terminé. Série suivante.';
-      jouerFinRepos().catch(() => {});
+      // En mode « écran verrouillé », la voix est déjà dans la piste en cours.
+      if (!pisteEnCours()) jouerFinRepos().catch(() => {});
+      if (alerte?.actif && retard < RETARD_MAX) notifierFinRepos(texteSuite()).catch((erreur) => console.error(erreur));
     }
   }
 
+  // Ce qu'il faut faire après le repos : la série suivante, ou l'exercice suivant.
+  function texteSuite() {
+    const ouverte = seance.exercices[seance.position];
+    const prescription = estFini(ouverte) ? seance.exercices[positionSuivante()] : ouverte;
+    if (estFini(prescription)) return 'Tous tes exercices sont faits.';
+    const exercice = EXERCICES.get(prescription.exerciceId);
+    const numero = seriesDe(exercice.id).length + 1;
+    const { charge } = proposer(prescription, numero);
+    return `${prescription === ouverte ? '' : 'Exercice suivant : '}${exercice.nom}, série ${numero} sur ${prescription.series}${charge ? `, ${formaterCharge(charge)}` : ''}`;
+  }
+
+  // Pendant un appui : (re)lance la piste qui garde l'app active, écran verrouillé.
+  function suivreRepos() {
+    const reste = (seance.finRepos - Date.now()) / 1000;
+    if (alerte?.verrouille && seance.finRepos && reste > 0) lancerPiste(reste, texteSuite(), afficherRepos);
+    else arreterPiste();
+  }
+
   const minuteur = setInterval(() => {
-    if (!contenu.isConnected) clearInterval(minuteur);
-    else afficherRepos();
+    if (contenu.isConnected) {
+      afficherRepos();
+      return;
+    }
+    clearInterval(minuteur);
+    arreterPiste();
   }, 500);
 
   // ---------- Actions ----------
@@ -310,9 +362,14 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
         || (e === prescription && numero === e.series));
       suivante.finRepos = seanceFinie ? null : Date.now() + prescription.repos * 1000;
     }
-    await enregistrerSerie(suivante, prescription, numero, lue.charge, lue.repetitions);
+    const ancienne = seriesDe(exercice.id).find((s) => s.numero === numero);
+    await enregistrerSerie(suivante, prescription, numero, lue.charge, lue.repetitions, ancienne?.valideeLe);
     seance = suivante;
     series = await lireSeries(seance.id);
+    if (!correction) {
+      suivreRepos();
+      effacerNotification().catch(() => {});
+    }
     modifiee = null;
     dessiner();
   }
@@ -353,6 +410,7 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
       const suivante = { ...seance, finRepos: seance.finRepos + Number(bouton.dataset.ecart) * 1000 };
       await enregistrerEtat(suivante);
       seance = suivante;
+      suivreRepos();
       afficherRepos();
     },
     // Toucher le bloc ouvert le replie, pour voir toute la séance d'un coup d'œil.
@@ -386,7 +444,55 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
       const suivante = { ...seance, finRepos: null };
       await enregistrerEtat(suivante);
       seance = suivante;
+      suivreRepos();
       afficherRepos();
+    },
+    alerte: async (bouton) => {
+      const actif = bouton.dataset.actif === 'oui' && await demanderNotifications();
+      alerte = { actif, verrouille: false };
+      await garderAlerte(alerte);
+      dessiner();
+    },
+    // Pour cette séance seulement. Le programme se modifie dans l'onglet Programme.
+    series: async (bouton) => {
+      const { ecart } = bouton.dataset;
+      const { series: actuel } = seance.exercices[seance.position];
+      seance = await changerSeries(seance, seance.position, actuel + Number(ecart));
+      modifiee = null;
+      dessiner();
+      contenu.querySelector(`[data-action="series"][data-ecart="${ecart}"]`).focus({ preventScroll: true });
+    },
+    ajouter: async () => {
+      if (seance.exercices.length >= MAX_EXERCICES_SEANCE) {
+        contenu.querySelector('#erreur-generale').textContent = `${MAX_EXERCICES_SEANCE} exercices au maximum.`;
+        return;
+      }
+      const exerciceId = await choisirExercice({
+        dejaPresents: seance.exercices.map((e) => e.exerciceId), lieu: seance.lieu
+      });
+      if (!exerciceId) return;
+      seance = await ajouterExercice({ seance, exerciceId, profil });
+      modifiee = null;
+      ouvert = true;
+      dessiner();
+      montrerBloc();
+    },
+    supprimer: async () => {
+      const { position } = seance;
+      const { exerciceId } = seance.exercices[position];
+      const nombre = seriesDe(exerciceId).length;
+      const effacees = nombre > 1 ? ` Ses ${nombre} séries validées seront effacées.` : ' Sa série validée sera effacée.';
+      if (!await confirmer({
+        titre: 'Supprimer cet exercice ?',
+        texte: `« ${EXERCICES.get(exerciceId).nom} » sera retiré de cette séance.${nombre ? effacees : ''} Ton programme ne change pas.`,
+        action: 'Supprimer'
+      })) return;
+      seance = await supprimerExercice(seance, position);
+      series = await lireSeries(seance.id);
+      modifiee = null;
+      ouvert = false;
+      dessiner();
+      contenu.querySelector('h1').focus({ preventScroll: true });
     },
     remplacer: async () => {
       const position = seance.position;
@@ -433,17 +539,23 @@ export async function afficherSeance(contenu, { profil, programme, allerVers }) 
       })) return;
       const terminee = await terminerSeance({ seance, profil, programme });
       clearInterval(minuteur);
+      arreterPiste();
       dessinerResume(terminee);
     }
   };
 
   function dessinerResume(terminee) {
-    const minutes = Math.max(1, Math.round((new Date(terminee.fin) - new Date(terminee.debut)) / 60000));
     contenu.innerHTML = `
       <p class="date">${echapper(terminee.nom)}</p>
       <h1 tabindex="-1">Séance terminée</h1>
-      <p>${series.length} série${series.length > 1 ? 's' : ''} en ${minutes} min. Voici la suite pour chaque exercice.</p>
-      <section class="carte">${dessinerDecisions(terminee.decisions)}</section>
+      <section class="carte">
+        <h2>Bilan <span class="doux">· ${series.length} série${series.length > 1 ? 's' : ''}</span></h2>
+        ${dessinerBilan(calculerBilan(terminee, series, profil))}
+      </section>
+      <section class="carte">
+        <h2>La suite pour chaque exercice</h2>
+        ${dessinerDecisions(terminee.decisions)}
+      </section>
       <a class="bouton large" href="#aujourdhui">Fermer</a>
     `;
     window.scrollTo(0, 0);

@@ -212,6 +212,14 @@ export function remplacerDansProgramme(programme, cle, ancienId, nouveauId, prof
   };
 }
 
+// Modifie la liste d'exercices d'une séance du programme.
+export function modifierSeanceProgramme(programme, cle, changer) {
+  return {
+    ...programme,
+    seances: programme.seances.map((s) => (s.cle === cle ? { ...s, exercices: changer(s.exercices) } : s))
+  };
+}
+
 // Exercices avec charge du programme, sans doublon.
 export function exercicesACharger(programme) {
   const ids = new Set(programme.seances.flatMap((s) => s.exercices.map((e) => e.exerciceId)));

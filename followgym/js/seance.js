@@ -61,7 +61,8 @@ async function ouvrirSeance({ cle, nom, lieu, exercices }) {
 }
 
 // Enregistre une série et l'état de la séance en même temps.
-export function enregistrerSerie(seance, exercice, numero, charge, repetitions) {
+// Une correction garde l'heure de la première validation, utile pour le bilan.
+export function enregistrerSerie(seance, exercice, numero, charge, repetitions, valideeLe) {
   const serie = {
     id: `${seance.id}|${exercice.exerciceId}|${numero}`,
     seanceId: seance.id,
@@ -71,7 +72,7 @@ export function enregistrerSerie(seance, exercice, numero, charge, repetitions) 
     repetitionsPrevues: exercice.repetitionsPrevues,
     chargeRealisee: charge,
     repetitionsRealisees: repetitions,
-    valideeLe: new Date().toISOString()
+    valideeLe: valideeLe ?? new Date().toISOString()
   };
   return ecrirePlusieurs([{ table: 'series', ligne: serie }, { table: 'seances', ligne: seance }]);
 }
@@ -91,6 +92,54 @@ export async function changerReposExercice(seance, position, secondes) {
   await ecrirePlusieurs([
     { table: 'seances', ligne: suivante },
     { table: 'reglages', ligne: { cle: 'repos', valeur: { ...repos, exercices: { ...repos.exercices, [exerciceId]: secondes } } } }
+  ]);
+  return suivante;
+}
+
+// Change le nombre de séries d'un exercice, pour cette séance seulement.
+export const LIMITES_SERIES = [1, 10];
+
+export async function changerSeries(seance, position, nombre) {
+  const suivante = {
+    ...seance,
+    exercices: seance.exercices.with(position, { ...seance.exercices[position], series: nombre })
+  };
+  await enregistrerEtat(suivante);
+  return suivante;
+}
+
+// Ajoute un exercice à la fin de la séance en cours, et l'ouvre.
+export async function ajouterExercice({ seance, exerciceId, profil }) {
+  const { progression } = await toutLire();
+  const crans = (await lireReglage('crans')) || {};
+  const repos = await lireReglage('repos');
+  const prescription = prescrire(EXERCICES.get(exerciceId), profil.objectif, profil.niveau);
+  const suivante = {
+    ...seance,
+    exercices: [...seance.exercices, preparer(prescription, progression, crans, repos, new Date())],
+    position: seance.exercices.length
+  };
+  await enregistrerEtat(suivante);
+  return suivante;
+}
+
+// Bloc à ouvrir après une suppression : le même si possible, sinon celui qui prend sa place.
+export function positionApresSuppression(ouverte, supprimee, nombre) {
+  return Math.min(ouverte > supprimee ? ouverte - 1 : ouverte, nombre - 2);
+}
+
+// Retire un exercice de la séance en cours, avec les séries déjà faites.
+export async function supprimerExercice(seance, position) {
+  const { exerciceId } = seance.exercices[position];
+  const series = (await lireSeries(seance.id)).filter((s) => s.exerciceId === exerciceId);
+  const suivante = {
+    ...seance,
+    exercices: seance.exercices.filter((_, i) => i !== position),
+    position: positionApresSuppression(seance.position, position, seance.exercices.length)
+  };
+  await ecrirePlusieurs([
+    { table: 'seances', ligne: suivante },
+    ...series.map((s) => ({ table: 'series', supprimer: s.id }))
   ]);
   return suivante;
 }
@@ -166,6 +215,7 @@ export async function terminerSeance({ seance, profil, programme }) {
     fin: date.toISOString(),
     finRepos: null,
     decisions,
+    morpho: { poids: profil.poids, taille: profil.taille, age: profil.age }, // pour les calories du bilan
     // Situation d'avant la séance, pour pouvoir la corriger ou la supprimer plus tard.
     avant: {
       prochaine: programme.prochaine,
@@ -262,6 +312,7 @@ export function seanceCorrecte(s) {
       && ['trouver', 'augmenter', 'garder', 'baisser', 'variante'].includes(d.action)
       && typeof d.raison === 'string' && chargeOuNull(d.charge)
       && (d.remplacant === null || EXERCICES.has(d.remplacant)))
+    && (s.morpho == null || [s.morpho.poids, s.morpho.taille, s.morpho.age].every((n) => Number.isFinite(n) && n > 0 && n <= 300))
     && (s.avant == null || (entier(s.avant.prochaine, 0, 10)
       && Array.isArray(s.avant.lignes) && s.avant.lignes.every((l) => l && progressionCorrecte(l))));
 }
