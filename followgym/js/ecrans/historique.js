@@ -3,9 +3,10 @@
 import { ecrireReglage, lireReglage, toutLire } from '../db.js';
 import { EXERCICES, GROUPES, MATERIELS, avecCharge, groupeDe } from '../exercices.js';
 import { COULEURS, dessinerGraphique, pointsParExercice, trait } from '../graphique.js';
+import { calculerBilan } from '../bilan.js';
 import { corrigerSeance, supprimerSeance } from '../seance.js';
 import {
-  confirmer, dessinerDecisions, echapper, formaterCharge, formaterDate, formaterJour
+  confirmer, dessinerBilan, dessinerDecisions, echapper, formaterCharge, formaterDate, formaterJour
 } from '../interface.js';
 import { lireSerie } from './seance.js';
 
@@ -167,12 +168,15 @@ export async function afficherHistorique(contenu, { profil, programme, allerVers
   }
 
   function dessinerDetail(seance, message = '') {
-    const minutes = Math.max(1, Math.round((new Date(seance.fin) - new Date(seance.debut)) / 60000));
     montrer(`
       <button type="button" class="lien gauche" id="retour">‹ Toutes les séances</button>
-      <p class="date">${formaterJour(new Date(seance.debut))} · ${minutes} min</p>
+      <p class="date">${formaterJour(new Date(seance.debut))}</p>
       <h1 tabindex="-1">${nomComplet(seance)}</h1>
       <p class="succes" role="status">${message}</p>
+      <section class="carte">
+        <h2>Bilan</h2>
+        ${dessinerBilan(calculerBilan(seance, seriesDe(seance), profil))}
+      </section>
       <section class="carte">
         <h2>Séries réalisées</h2>
         <ul class="exercices">${dessinerSeries(seance, seriesDe(seance))}</ul>

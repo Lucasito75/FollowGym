@@ -4,7 +4,7 @@
 // À CHAQUE modification d'un fichier de l'app, change le numéro de VERSION.
 // Sans cela, l'iPhone continue d'utiliser l'ancienne copie.
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const PREFIXE = 'followgym-';
 const CACHE = PREFIXE + VERSION;
 
@@ -15,6 +15,7 @@ const FICHIERS = [
   './manifest.webmanifest',
   './css/style.css',
   './js/app.js',
+  './js/bilan.js',
   './js/calculs.js',
   './js/calendrier.js',
   './js/db.js',
@@ -23,12 +24,14 @@ const FICHIERS = [
   './js/graphique.js',
   './js/interface.js',
   './js/libre.js',
+  './js/notification.js',
   './js/profil.js',
   './js/programme.js',
   './js/progression.js',
   './js/sauvegarde.js',
   './js/seance.js',
   './js/son.js',
+  './js/ecrans/ajouter.js',
   './js/ecrans/aujourdhui.js',
   './js/ecrans/calendrier.js',
   './js/ecrans/demarrage.js',
@@ -142,6 +145,17 @@ self.addEventListener('fetch', (evenement) => {
     caches.open(CACHE)
       .then((cache) => cache.match(requete, { ignoreSearch: true }))
       .then((copie) => copie || fetch(requete))
+  );
+});
+
+// Un appui sur « Repos terminé » ramène à la séance en cours.
+self.addEventListener('notificationclick', (evenement) => {
+  evenement.notification.close();
+  evenement.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((fenetres) => {
+      const app = fenetres.find((f) => f.url.startsWith(self.registration.scope));
+      return app ? app.focus() : self.clients.openWindow('./#seance');
+    })
   );
 });
 

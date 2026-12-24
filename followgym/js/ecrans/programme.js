@@ -1,14 +1,17 @@
 // Onglet « Programme » : les prochaines séances et le détail de chacune.
 
 import { ecrirePlusieurs, lireReglage, toutLire } from '../db.js';
-import { dureeEstimee } from '../calculs.js';
+import { dureeEstimee, prescrire } from '../calculs.js';
 import { heureDuJour, signatureCalendrier } from '../calendrier.js';
 import { MINUTES_ECHAUFFEMENT } from '../echauffement.js';
-import { exercicesACharger, prochainesSeances, remplacerDansProgramme } from '../programme.js';
-import { dateLocale, dessinerExercices, echapper, formaterJour } from '../interface.js';
+import { EXERCICES } from '../exercices.js';
+import { exercicesACharger, modifierSeanceProgramme, prochainesSeances, remplacerDansProgramme } from '../programme.js';
+import { LIMITES_SERIES } from '../seance.js';
+import { confirmer, dateLocale, dessinerExercices, echapper, formaterJour } from '../interface.js';
+import { MAX_EXERCICES_SEANCE, choisirExercice } from './ajouter.js';
 import { choisirAlternative } from './remplacer.js';
 
-export async function afficherProgramme(contenu, { profil, programme, allerVers }) {
+export async function afficherProgramme(contenu, { profil, programme, cle: cleModifiee, ouvertes }) {
   const { progression, seances } = await toutLire();
   const charges = new Map(progression.map((ligne) => [ligne.exerciceId, ligne.charge]));
   const repos = await lireReglage('repos');
@@ -37,45 +40,105 @@ export async function afficherProgramme(contenu, { profil, programme, allerVers 
     <h2>Mes séances</h2>
     <p id="erreur-generale" class="erreur" role="alert"></p>
     ${programme.seances.map((seance, i) => `
-      <details class="seance-programme" ${i === 0 ? 'open' : ''}>
+      <details class="seance-programme" data-cle="${seance.cle}" ${(ouvertes ? ouvertes.includes(seance.cle) : i === 0) ? 'open' : ''}>
         <summary>${echapper(seance.nom)} <span class="doux">· ${dureeEstimee(seance.exercices, repos) + MINUTES_ECHAUFFEMENT} min</span></summary>
         ${dessinerExercices(seance.exercices, charges, seance.cle)}
-        <button type="button" class="lien gauche" data-modifier>Remplacer un exercice</button>
+        <p class="erreur" role="alert"></p>
+        <button type="button" class="secondaire large" data-ajouter="${seance.cle}" hidden>Ajouter un exercice</button>
+        <button type="button" class="lien gauche" data-modifier="${seance.cle}">Modifier cette séance</button>
       </details>`).join('')}
     ${conseils(profil).map((texte) => `<p class="doux">${texte}</p>`).join('')}
   `;
 
-  // Les boutons « Remplacer » n'apparaissent qu'à la demande.
-  for (const bouton of contenu.querySelectorAll('[data-modifier]')) {
-    bouton.addEventListener('click', () => {
-      const boutons = [...bouton.parentElement.querySelectorAll('[data-remplacer]')];
-      for (const b of boutons) b.hidden = false;
-      bouton.hidden = true;
-      boutons[0].focus();
-    });
+  // Les outils n'apparaissent qu'à la demande, et restent ouverts après un changement.
+  function ouvrirOutils(cle) {
+    const bloc = contenu.querySelector(`.seance-programme[data-cle="${cle}"]`);
+    bloc.open = true;
+    for (const zone of bloc.querySelectorAll('.outils-exercice, [data-ajouter]')) zone.hidden = false;
+    bloc.querySelector('[data-modifier]').hidden = true;
+    return bloc;
   }
 
-  contenu.addEventListener('click', async (evenement) => {
-    const bouton = evenement.target.closest('[data-remplacer]');
-    if (!bouton) return;
-    const { remplacer: ancienId, seance: cle } = bouton.dataset;
-    const seance = programme.seances.find((s) => s.cle === cle);
-    const choix = await choisirAlternative({
-      exerciceId: ancienId,
-      dejaPresents: seance.exercices.map((e) => e.exerciceId),
-      lieu: profil.lieu,
-      proposerDurable: false
-    });
-    if (!choix) return;
+  // Redessine l'écran sans perdre la position ni la séance en cours de modification.
+  async function enregistrer(ligne, cle, cible) {
     try {
-      const ligne = remplacerDansProgramme(programme, cle, ancienId, choix.nouveauId, profil);
       await ecrirePlusieurs([{ table: 'programme', ligne }]);
-      allerVers('programme');
+      const nouveau = document.createElement('div');
+      const defilement = window.scrollY;
+      const ouvertes = [...contenu.querySelectorAll('.seance-programme[open]')].map((d) => d.dataset.cle);
+      await afficherProgramme(nouveau, { profil, programme: ligne, cle, ouvertes });
+      contenu.replaceWith(nouveau);
+      window.scrollTo(0, defilement);
+      nouveau.querySelector(cible)?.focus({ preventScroll: true });
     } catch (erreur) {
       console.error(erreur);
-      contenu.querySelector('#erreur-generale').textContent = 'Le remplacement n\'a pas pu être enregistré. Réessaie.';
+      contenu.querySelector('#erreur-generale').textContent = 'Le changement n\'a pas pu être enregistré. Réessaie.';
+    }
+  }
+
+  if (cleModifiee) ouvrirOutils(cleModifiee);
+
+  let occupe = false; // évite deux changements en même temps
+  contenu.addEventListener('click', async (evenement) => {
+    if (occupe) return;
+    occupe = true;
+    try {
+      await traiter(evenement);
+    } finally {
+      occupe = false;
     }
   });
+
+  async function traiter(evenement) {
+    const modifier = evenement.target.closest('[data-modifier]');
+    if (modifier) {
+      ouvrirOutils(modifier.dataset.modifier).querySelector('[data-outil]').focus({ preventScroll: true });
+      return;
+    }
+
+    const ajouter = evenement.target.closest('[data-ajouter]');
+    const outil = evenement.target.closest('[data-outil]');
+    if (!ajouter && !outil) return;
+    const cle = ajouter ? ajouter.dataset.ajouter : outil.closest('.outils-exercice').dataset.seance;
+    const { exercices } = programme.seances.find((s) => s.cle === cle);
+    const presents = exercices.map((e) => e.exerciceId);
+    const prevenir = (texte) => { contenu.querySelector(`.seance-programme[data-cle="${cle}"] .erreur`).textContent = texte; };
+
+    if (ajouter) {
+      if (exercices.length >= MAX_EXERCICES_SEANCE) {
+        prevenir(`${MAX_EXERCICES_SEANCE} exercices au maximum.`);
+        return;
+      }
+      const id = await choisirExercice({ dejaPresents: presents, lieu: profil.lieu });
+      if (!id) return;
+      const nouveau = prescrire(EXERCICES.get(id), profil.objectif, profil.niveau);
+      await enregistrer(modifierSeanceProgramme(programme, cle, (liste) => [...liste, nouveau]), cle, `[data-ajouter="${cle}"]`);
+      return;
+    }
+
+    const { id } = outil.closest('.outils-exercice').dataset;
+    const cible = (idCible, nom) => `[data-seance="${cle}"][data-id="${idCible}"] [data-outil="${nom}"]`;
+    if (outil.dataset.outil === 'remplacer') {
+      const choix = await choisirAlternative({ exerciceId: id, dejaPresents: presents, lieu: profil.lieu, proposerDurable: false });
+      if (choix) await enregistrer(remplacerDansProgramme(programme, cle, id, choix.nouveauId, profil), cle, cible(choix.nouveauId, 'remplacer'));
+    } else if (outil.dataset.outil === 'supprimer') {
+      if (exercices.length === 1) {
+        prevenir('Garde au moins un exercice dans la séance.');
+        return;
+      }
+      const accord = await confirmer({
+        titre: 'Supprimer cet exercice ?',
+        texte: `« ${EXERCICES.get(id).nom} » ne sera plus dans cette séance du programme. Tes séries déjà faites sont gardées.`,
+        action: 'Supprimer'
+      });
+      if (accord) await enregistrer(modifierSeanceProgramme(programme, cle, (liste) => liste.filter((e) => e.exerciceId !== id)), cle, `[data-ajouter="${cle}"]`);
+    } else {
+      const series = exercices.find((e) => e.exerciceId === id).series + (outil.dataset.outil === 'plus' ? 1 : -1);
+      if (series < LIMITES_SERIES[0] || series > LIMITES_SERIES[1]) return;
+      await enregistrer(modifierSeanceProgramme(programme, cle,
+        (liste) => liste.map((e) => (e.exerciceId === id ? { ...e, series } : e))), cle, cible(id, outil.dataset.outil));
+    }
+  }
 }
 
 function conseils(profil) {

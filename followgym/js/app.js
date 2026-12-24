@@ -115,6 +115,11 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && !barreOnglets.hidden && ecranDemande() === 'aujourdhui') afficherEcran();
 });
 
+// Certaines versions d'iOS zooment encore au double appui malgré « touch-action ».
+document.addEventListener('dblclick', (evenement) => {
+  if (!evenement.target.closest('input')) evenement.preventDefault();
+}, { passive: false });
+
 afficherEcran();
 
 // ---------- Mode hors ligne et mises à jour ----------

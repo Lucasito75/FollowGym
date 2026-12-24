@@ -51,7 +51,7 @@ export function vignette(id) {
 }
 
 // Liste des exercices d'une séance. « charges » associe un exercice à sa charge.
-// « remplacable » ajoute un bouton Remplacer, avec la clé de la séance.
+// « remplacable » ajoute les outils de modification, avec la clé de la séance.
 export function dessinerExercices(exercices, charges, remplacable = null) {
   return `
     <ul class="exercices">
@@ -68,10 +68,34 @@ export function dessinerExercices(exercices, charges, remplacable = null) {
                 <span class="detail doux">${avecCharge(exercice) ? `${MATERIELS[exercice.materiel].libelle} · ` : ''}${e.series} × ${e.repetitionsMin} à ${e.repetitionsMax}</span></span>
               <span class="valeur">${charge}${exercice.materiel === 'halteres' && connue !== undefined ? '<span class="detail doux">par haltère</span>' : ''}</span>
             </div>
-            ${remplacable ? `<button type="button" class="lien gauche" data-remplacer="${e.exerciceId}" data-seance="${remplacable}" aria-label="Remplacer ${exercice.nom}" hidden>Remplacer</button>` : ''}
+            ${remplacable ? `
+              <div class="outils-exercice" data-seance="${remplacable}" data-id="${e.exerciceId}" hidden>
+                <div class="compteur" role="group" aria-label="Séries de ${exercice.nom}">
+                  <button type="button" class="secondaire" data-outil="moins" aria-label="Une série de moins">−</button>
+                  <output>${e.series} série${e.series > 1 ? 's' : ''}</output>
+                  <button type="button" class="secondaire" data-outil="plus" aria-label="Une série de plus">+</button>
+                </div>
+                <button type="button" class="lien" data-outil="remplacer" aria-label="Remplacer ${exercice.nom}">Remplacer</button>
+                <button type="button" class="lien" data-outil="supprimer" aria-label="Supprimer ${exercice.nom}">Supprimer</button>
+              </div>` : ''}
           </li>`;
       }).join('')}
     </ul>`;
+}
+
+// Kilos, durée et calories d'une séance. « bilan » vient de calculerBilan.
+export function dessinerBilan(bilan) {
+  const heures = Math.floor(bilan.minutes / 60);
+  const duree = heures ? `${heures} h ${String(bilan.minutes % 60).padStart(2, '0')}` : `${bilan.minutes} min`;
+  const corps = bilan.repetitionsCorps
+    ? `Les ${bilan.repetitionsCorps} répétitions au poids du corps ne comptent pas dans les kilos. ` : '';
+  return `
+    <dl class="bilan">
+      <div><dt>soulevés</dt><dd>${bilan.kilos.toLocaleString('fr-FR')} kg</dd></div>
+      <div><dt>de séance</dt><dd>${duree}</dd></div>
+      <div><dt>brûlées</dt><dd>≈ ${bilan.kcal.toLocaleString('fr-FR')} kcal</dd></div>
+    </dl>
+    <p class="doux">${corps}Les calories sont une estimation, selon tes exercices, ton poids, ta taille et ton âge.</p>`;
 }
 
 const ACTIONS = {
